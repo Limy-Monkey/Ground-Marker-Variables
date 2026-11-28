@@ -86,27 +86,7 @@ public class BooleanVariable implements LabelVariable {
     // Resolves each top-level ||/&& token with nested tokens, which PATTERN can't match. A nested
     // operand continues || only if its Plain Text is false, and && only if true; otherwise it's shown.
     public String resolveNested(String text, boolean richByDefault) {
-        StringBuilder out = new StringBuilder();
-        int i = 0;
-        while (i < text.length()) {
-            int open = text.indexOf('{', i);
-            int close = open < 0 ? -1 : ConditionalVariable.matchingBrace(text, open);
-            if (close < 0) {
-                out.append(text, i, text.length());
-                break;
-            }
-
-            String token = text.substring(open, close + 1);
-            String value;
-            try {
-                value = resolveNestedToken(token.substring(1, token.length() - 1), richByDefault);
-            } catch (RuntimeException e) {
-                value = "";
-            }
-            out.append(text, i, open).append(value == null ? token : value);
-            i = close + 1;
-        }
-        return out.toString();
+        return ConditionalVariable.resolveOuter(text, "", token -> resolveNestedToken(token.substring(1, token.length() - 1), richByDefault));
     }
 
     // Null if inner isn't a ||/&& chain with nested tokens.

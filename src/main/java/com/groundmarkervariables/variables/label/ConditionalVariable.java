@@ -6,6 +6,7 @@ import com.groundmarkervariables.variables.support.Emojis;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
@@ -49,6 +50,11 @@ public class ConditionalVariable implements LabelVariable {
 
     // Resolves each top-level {...} conditional in text. Other tokens are left as-is.
     public String resolveAll(String text) {
+        return resolveOuter(text, "ERROR", this::resolveToken);
+    }
+
+    // text with each top-level {...} token replaced by resolve's value: null leaves the token, an exception gives error.
+    public static String resolveOuter(String text, String error, UnaryOperator<String> resolve) {
         StringBuilder out = new StringBuilder();
         int i = 0;
         while (i < text.length()) {
@@ -60,13 +66,13 @@ public class ConditionalVariable implements LabelVariable {
             }
 
             String token = text.substring(open, close + 1);
-            String resolved;
+            String value;
             try {
-                resolved = resolveToken(token);
+                value = resolve.apply(token);
             } catch (RuntimeException e) {
-                resolved = "ERROR";
+                value = error;
             }
-            out.append(text, i, open).append(resolved == null ? token : resolved);
+            out.append(text, i, open).append(value == null ? token : value);
             i = close + 1;
         }
         return out.toString();

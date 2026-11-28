@@ -140,12 +140,26 @@ public class LabelResolver {
         // would otherwise swallow a whole "a || b" as their own argument.
         resolved = applyWithMode(booleanVariable, resolved, true);
 
+        resolved = resolveInner(resolved);
         resolved = applyWithMode(math, resolved, true);
         for (LabelVariable variable : baseVariables) {
             resolved = applyWithMode(variable, resolved);
         }
 
         return TileMetaGuard.putBack(resolved, parties, PLACEHOLDER_START, PLACEHOLDER_END);
+    }
+
+    // {xp_{lvl_attack + 1}}, {{xp_71} - {xp_attack}}: a token's own tokens resolved first, as Plain Text, if it's then a
+    // variable or math token. Recursion resolves the deepest first.
+    private String resolveInner(String text) {
+        return ConditionalVariable.resolveOuter(text, "", token -> {
+            String inner = token.substring(1, token.length() - 1);
+            if (!inner.contains("{")) {
+                return null;
+            }
+            String resolved = ConditionalVariable.resolveOuter(inner, "", this::resolvePlain);
+            return isVariable(resolved.replaceFirst("^[\\^&*]", "")) ? "{" + resolved + "}" : null;
+        });
     }
 
     // text resolved with Plain Text as the default, e.g. to test a condition.
