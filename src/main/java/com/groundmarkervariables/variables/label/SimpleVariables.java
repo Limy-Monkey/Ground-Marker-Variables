@@ -74,6 +74,7 @@ public class SimpleVariables {
     private final WeaponStyleTracker weaponStyleTracker;
     private final SlayerPluginService slayerPluginService;
     private final PluginManager pluginManager;
+    private final WorldInfoLabelVariable worldInfo;
 
     private final List<SimpleVariable> all = define();
 
@@ -87,6 +88,9 @@ public class SimpleVariables {
             text("world", () -> loggedIn() ? client.getWorld() : null,
                 v -> "World " + highlight(v) + (WorldInfoLabelVariable.typeName(client.getWorldType()) == null ? ""
                     : " (" + WorldInfoLabelVariable.typeName(client.getWorldType()) + ")")),
+            // As {worldInfo}'s, e.g. {ping > 80 ? :flag: {worldInfo}}. 0 (dots) until it has enough samples: a real ping never is.
+            number("ping", () -> loggedIn() ? Objects.requireNonNullElse(worldInfo.averagePing(), 0) : null,
+                v -> "0".equals(v) ? "Ping: " + richText.animatedDots(client.getTickCount()) : labeled("Ping", v + "ms")),
             // A member's spellbook is our own shared PartyValue, unavailable until they've sent it.
             text("spellbook", () -> loggedIn() ? Spellbooks.name(client) : null, v -> labeled("Spellbook", v))
                 .icon(() -> loggedIn() ? spellbookIcon(Spellbooks.name(client)) : null)

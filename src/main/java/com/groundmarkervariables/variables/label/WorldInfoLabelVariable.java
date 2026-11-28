@@ -163,9 +163,9 @@ public class WorldInfoLabelVariable implements LabelVariable {
     }
 
     // Game connection's mean round-trip time over the last PING_TICKS ticks, rounded up to whole
-    // ms -- null until there are MIN_PING_TICKS samples.
+    // ms -- null until there are MIN_PING_TICKS samples. Sampled once a tick while something resolves it.
     @Nullable
-    private Integer averagePing() {
+    public Integer averagePing() {
         int tick = client.getTickCount();
         if (pingWorld != client.getWorld() || (!pings.isEmpty() && pings.peekLast()[0] > tick)) {
             pings.clear();

@@ -37,7 +37,7 @@ import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.party.PartyMember;
 
 // The {has<Spell>} variables, one entry each: true if the player could cast the spell right now -- for a family like
-// {hasSurge [wind] [water] ... [icon]}, any of those named, all by default -- on its spellbook (or Spellbook Swap) with
+// {hasSurge [wind] [water] ... [icon] [all]}, any of those named (with all, every one), all by default -- on its spellbook (or Spellbook Swap) with
 // its runes (RuneCounter: inventory, rune pouch, infinite sources, combo runes). Doesn't check Magic level, quests or
 // cooldowns. For a party member it uses their core inventory/gear and shared {spellbook}: with no spellbook yet it's
 // true if the rest checks out, and the icon is drawn at 75%. Their Wilderness status isn't known, so sacks don't count.
@@ -108,6 +108,9 @@ public class SpellVariables {
             }
         }
         args.flag(FLAGS);
+        if (all.size() > 1) {
+            args.flag("all");
+        }
         return new SpellVariable(text, args, all, matcher -> {
             List<Spell> chosen = new ArrayList<>();
             for (String word : args.options(matcher).words()) {
@@ -235,7 +238,7 @@ public class SpellVariables {
         @Override
         public String resolvePlain(Matcher matcher) {
             List<Spell> chosen = this.chosen.apply(matcher);
-            return chosen.isEmpty() ? ConditionEvaluator.NULL : String.valueOf(Boolean.TRUE.equals(any(chosen, castable(matcher))));
+            return chosen.isEmpty() ? ConditionEvaluator.NULL : String.valueOf(Boolean.TRUE.equals(any(matcher, chosen, castable(matcher))));
         }
 
         @Override
@@ -247,7 +250,7 @@ public class SpellVariables {
         public String resolvePlain(Matcher matcher, PartyMember member) {
             List<Spell> chosen = this.chosen.apply(matcher);
             return chosen.isEmpty() ? ConditionEvaluator.NULL
-                : String.valueOf(!Boolean.FALSE.equals(any(chosen, memberCastable(member, matcher))));
+                : String.valueOf(!Boolean.FALSE.equals(any(matcher, chosen, memberCastable(member, matcher))));
         }
 
         @Override
@@ -270,7 +273,24 @@ public class SpellVariables {
                 return icon(chosen, castable);
             }
             String name = chosen.size() == 1 ? chosen.get(0).name : text;
-            return richText.booleanColored(!Boolean.FALSE.equals(any(chosen, castable)), name);
+            return richText.booleanColored(!Boolean.FALSE.equals(any(matcher, chosen, castable)), name);
+        }
+
+        // True if any is castable, otherwise null if any might be (spellbook unknown), otherwise false. With all, false if any
+        // isn't, otherwise null if any might be, otherwise true.
+        @Nullable
+        private Boolean any(Matcher matcher, List<Spell> chosen, Function<Spell, Boolean> castable) {
+            boolean all = args.options(matcher).flag("all");
+            Boolean result = all;
+            for (Spell spell : chosen) {
+                Boolean value = castable.apply(spell);
+                if (value == null) {
+                    result = null;
+                } else if (value != all) {
+                    return value;
+                }
+            }
+            return result;
         }
 
         // With noSbs, only on its own spellbook; with checkLvl, also at its level (boosted Magic).
@@ -321,21 +341,5 @@ public class SpellVariables {
             icon.append(spell.needed >= 0 ? Icons.item(spell.needed, on) : game == null ? "" : Icons.sprite(game.sprite, on));
         }
         return chosen.size() == 1 ? icon.toString() : "{split}" + icon + "{/split}";
-    }
-
-    // True if any is castable, otherwise null if any might be (spellbook unknown), otherwise false.
-    @Nullable
-    private static Boolean any(List<Spell> chosen, Function<Spell, Boolean> castable) {
-        Boolean result = false;
-        for (Spell spell : chosen) {
-            Boolean value = castable.apply(spell);
-            if (Boolean.TRUE.equals(value)) {
-                return true;
-            }
-            if (value == null) {
-                result = null;
-            }
-        }
-        return result;
     }
 }

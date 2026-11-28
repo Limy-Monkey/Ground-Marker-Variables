@@ -81,7 +81,7 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     private static final int SEPARATOR_FONT = FontID.BOLD_12;
     // longTip()'s width in pixels, and most lines.
     private static final int TIP_WIDTH = 300;
-    private static final int TIP_LINES = 8;
+    private static final int TIP_LINES = 4;
 
     // Injected into the fields, so subclasses' constructors (Lombok's) take only their own.
     @Inject

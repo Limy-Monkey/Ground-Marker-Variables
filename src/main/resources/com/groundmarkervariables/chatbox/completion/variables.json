@@ -3,6 +3,8 @@
   "world": {"syntax": "{world}", "description": "World number", "returns": "Number*", "category": "Player"},
   "worldInfo": {"syntax": "{worldInfo}", "description": "World with flag, players and ping", "returns": "Number*", "category": "Player",
     "parameters": [{"name": "hideWorld", "description": "Leave out the world number, e.g. {worldInfo hideWorld}"}]},
+  "ping": {"syntax": "{ping}", "description": "Ping to the game world in ms, averaged over 10 ticks", "returns": "Number", "category": "Player",
+    "examples": ["{ping > 80 ? :flag: {worldInfo}}"]},
   "runEnergy": {"syntax": "{runEnergy}", "description": "Run energy, 0-100", "returns": "Number", "party": true, "category": "Player"},
   "spec": {"syntax": "{spec}", "description": "Special attack energy, 0-100", "returns": "Number", "party": true, "category": "Player"},
   "questPoints": {"syntax": "{questPoints}", "description": "Quest Points", "returns": "Number", "category": "Player"},
@@ -140,7 +142,8 @@
         {"word": "fire", "description": "Fire Surge"}]},
       {"name": "icon", "description": "Their icons, split into one, each dimmed if not castable"},
       {"name": "noSbs", "description": "Only on its own spellbook: Spellbook Swap doesn't count"},
-      {"name": "checkLvl", "description": "Checks magic level requirement at current level boost"}]},
+      {"name": "checkLvl", "description": "Checks magic level requirement at current level boost"},
+      {"name": "all", "description": "True only if every chosen surge is castable"}]},
   "hasBarrage": {"syntax": "{hasBarrage [elements]}", "description": "Any barrage spell castable, or specific {hasBarrage blood ice icon}", "returns": "Boolean", "party": true, "icon": "yes", "category": "Spells",
     "parameters": [
       {"name": "[elements]", "complete": [
@@ -150,7 +153,8 @@
         {"word": "ice", "description": "Ice Barrage"}]},
       {"name": "icon", "description": "Their icons, split into one, each dimmed if not castable"},
       {"name": "noSbs", "description": "Only on its own spellbook: Spellbook Swap doesn't count"},
-      {"name": "checkLvl", "description": "Checks magic level requirement at current level boost"}]},
+      {"name": "checkLvl", "description": "Checks magic level requirement at current level boost"},
+      {"name": "all", "description": "True only if every chosen barrage is castable"}]},
 
   "kc": {"requiresArgument": true,"syntax": "{kc <boss>}", "description": "Kill count, uses the Chat Commands plugin", "returns": "Number", "party": true, "category": "Bosses & loot",
     "parameters": [{"name": "<boss>", "description": "A boss name or alias, any case, e.g. toa, cox cm, cg"}],
