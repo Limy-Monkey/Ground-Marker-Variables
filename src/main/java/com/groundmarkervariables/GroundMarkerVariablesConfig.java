@@ -359,6 +359,17 @@ public interface GroundMarkerVariablesConfig extends Config {
         return false;
     }
 
+    @ConfigItem(
+            position = 8,
+            keyName = "regionCorners",
+            name = "Region Corners",
+            description = "Map > On RuneLite.net also marks region id corners, for debug purposes",
+            section = advancedEditorSection
+    )
+    default boolean regionCorners() {
+        return false;
+    }
+
     @ConfigSection(
             name = "Variables",
             description = "Quick reference for every available variable — see the README for full details.",

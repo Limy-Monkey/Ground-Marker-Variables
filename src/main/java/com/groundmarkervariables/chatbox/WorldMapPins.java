@@ -45,6 +45,10 @@ public class WorldMapPins {
     private static final int WORLDMAP_LIST_ENUM = 1697;
     private static final int FIND_COORD_IN_MAP_SCRIPT = 1715;
     private static final String RUNELITE_TILE_MAP = "https://runelite.net/tile/show/#";
+    // Region Corners: regions around the tiles' marked, and the colors alternating between them.
+    private static final int CORNER_REACH = 3;
+    private static final Color CORNER_COLOR = Color.WHITE;
+    private static final Color CORNER_OTHER_COLOR = Color.GRAY;
 
     private final Client client;
     private final ClientThread clientThread;
@@ -154,7 +158,39 @@ public class WorldMapPins {
     private void browse(List<GroundMarkerPointData> tiles) {
         List<GroundMarkerPointData> shown = new ArrayList<>();
         tiles.forEach(tile -> shown.add(tile.withLabel(Strings.emptyToNull(MarkerSet.firstLine(tile.getLabel())))));
+        if (config.regionCorners()) {
+            shown.addAll(regionCorners(tiles));
+        }
         LinkBrowser.browse(RUNELITE_TILE_MAP + markerMinifier.exportPlainBase64(shown));
+    }
+
+    // Each corner of tiles' regions and those within CORNER_REACH, on the first tile's plane, as "Region 12850 NW corner",
+    // in a checkerboard of two colors. After the tiles, since the map shows the first one's plane.
+    private static List<GroundMarkerPointData> regionCorners(List<GroundMarkerPointData> tiles) {
+        Set<Integer> regions = new LinkedHashSet<>();
+        for (GroundMarkerPointData tile : tiles) {
+            for (int dx = -CORNER_REACH; dx <= CORNER_REACH; dx++) {
+                for (int dy = -CORNER_REACH; dy <= CORNER_REACH; dy++) {
+                    int x = (tile.getRegionId() >> 8) + dx;
+                    int y = (tile.getRegionId() & 0xFF) + dy;
+                    if (x >= 0 && x < 256 && y >= 0 && y < 256) {
+                        regions.add(x << 8 | y);
+                    }
+                }
+            }
+        }
+        List<GroundMarkerPointData> corners = new ArrayList<>();
+        int plane = tiles.isEmpty() ? 0 : tiles.get(0).getZ();
+        for (int region : regions) {
+            Color color = ((region >> 8) + region) % 2 == 0 ? CORNER_COLOR : CORNER_OTHER_COLOR;
+            for (int corner = 0; corner < 4; corner++) {
+                int x = corner % 2 * 63;
+                int y = corner / 2 * 63;
+                corners.add(new GroundMarkerPointData(region, x, y, plane, color,
+                    "Region " + region + " " + (y > 0 ? "N" : "S") + (x > 0 ? "E" : "W") + " corner"));
+            }
+        }
+        return corners;
     }
 
     private boolean mapOpen() {
