@@ -7,13 +7,16 @@ import static com.groundmarkervariables.variables.support.WeaponAttackType.RANGE
 import static com.groundmarkervariables.variables.support.WeaponAttackType.SLASH;
 import static com.groundmarkervariables.variables.support.WeaponAttackType.STAB;
 
+import lombok.experimental.UtilityClass;
+
 // VarbitID.COMBAT_WEAPON_CATEGORY -> attack type per style slot. Not exposed by the game or
 // RuneLite at all (AttackStylesPlugin only derives style names, never type) -- ordinal-indexed,
 // sourced from the client's own combat_interface_setup.cs2 script (see ngraves95/attacktimer's
 // WeaponType.java; its weaponType==22/30 fallbacks match ours exactly, confirming the ordinals
 // line up). null means no style in that slot, matching weaponTypeStyleNames' own null slots.
+@UtilityClass
 public final class WeaponAttackTypes {
-    private static final WeaponAttackType[][] BY_WEAPON_CATEGORY = {
+    private final WeaponAttackType[][] BY_WEAPON_CATEGORY = {
         {CRUSH, CRUSH, null, CRUSH}, // 0
         {SLASH, SLASH, CRUSH, SLASH}, // 1
         {CRUSH, CRUSH, null, CRUSH}, // 2
@@ -54,10 +57,7 @@ public final class WeaponAttackTypes {
         {MAGIC, MAGIC, null, MAGIC}, // 37 Self-powering book
     };
 
-    private WeaponAttackTypes() {
-    }
-
-    public static WeaponAttackType forStyle(int weaponCategory, int styleIndex) {
+    public WeaponAttackType forStyle(int weaponCategory, int styleIndex) {
         if (weaponCategory < 0 || weaponCategory >= BY_WEAPON_CATEGORY.length) {
             return null;
         }

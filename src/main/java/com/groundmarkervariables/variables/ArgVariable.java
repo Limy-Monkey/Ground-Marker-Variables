@@ -7,11 +7,14 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.annotation.Nullable;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import net.runelite.client.party.PartyMember;
 
 // A one-argument LabelVariable defined inline (see ArgVariables): {name <arg>}, arg trimmed and ending before any of
 // {}?:<>=!, (so a trailing comparator isn't part of it). Plain is value(arg)'s text, unavailable while null; Rich is
 // rich(arg, Plain), which may itself be null.
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class ArgVariable implements LabelVariable {
     private final String name;
     private Pattern pattern;
@@ -28,16 +31,6 @@ public class ArgVariable implements LabelVariable {
         this(name, Pattern.compile("\\{" + name + "\\s+([^{}?:<>=!,]+?)\\s*\\}", Pattern.CASE_INSENSITIVE), numeric, value, rich, null, false);
     }
 
-    private ArgVariable(String name, Pattern pattern, boolean numeric, Function<String, Object> value, BiFunction<String, String, String> rich,
-        @Nullable Args args, boolean joined) {
-        this.name = name;
-        this.pattern = pattern;
-        this.numeric = numeric;
-        this.value = value;
-        this.rich = rich;
-        this.args = args;
-        this.joined = joined;
-    }
 
     public boolean numeric() {
         return numeric;

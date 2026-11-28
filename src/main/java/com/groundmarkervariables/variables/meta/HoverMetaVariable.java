@@ -5,7 +5,6 @@ import java.awt.Color;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
-import javax.inject.Inject;
 
 import com.groundmarkervariables.variables.support.NamedColors;
 
@@ -15,10 +14,6 @@ public class HoverMetaVariable implements MetaVariable {
     // Its value starts with "=", so {hoverOnly} isn't one.
     private static final Args ARGS = Args.of("hover").joined("=" + VALUE).main(List::of, Args.NO_ICON).optional();
     private static final Color DEFAULT_BACKGROUND = new Color(0, 0, 0, 150);
-
-    @Inject
-    private HoverMetaVariable() {
-    }
 
     @Override
     public Args args() {

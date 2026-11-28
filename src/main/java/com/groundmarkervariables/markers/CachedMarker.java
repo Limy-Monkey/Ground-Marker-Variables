@@ -4,6 +4,7 @@ import com.groundmarkervariables.variables.LabelResolver;
 import com.groundmarkervariables.variables.meta.MetaState;
 import com.groundmarkervariables.variables.meta.MetaVariableResolver;
 import java.awt.Color;
+import lombok.Getter;
 import net.runelite.client.util.ColorUtil;
 
 // Pre-resolved label and meta state so render() doesn't re-run resolution every frame. Resolved when made; drawn
@@ -12,7 +13,9 @@ public class CachedMarker {
     public final GroundMarkerPointData source;
     // source's label made ready to resolve, once (the label never changes).
     private final PreparedLabel preparedLabel;
+    @Getter
     private volatile String resolvedLabel;
+    @Getter
     private volatile MetaState metaState = new MetaState();
 
     public CachedMarker(GroundMarkerPointData source, LabelResolver labelResolver, MetaVariableResolver metaVariableResolver) {
@@ -30,13 +33,6 @@ public class CachedMarker {
         resolvedLabel = meta.label;
     }
 
-    public String getResolvedLabel() {
-        return resolvedLabel;
-    }
-
-    public MetaState getMetaState() {
-        return metaState;
-    }
 
     // Its tile's color: {tileCol}'s with the saved alpha (tileOpacity is the outline's, not this), else the saved
     // color, else defaultColor.

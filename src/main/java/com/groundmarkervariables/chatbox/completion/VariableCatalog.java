@@ -18,29 +18,32 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.annotation.Nullable;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 
 // What the editor knows about each variable, from variables.json (the docs site's source too), keyed by its
 // completable name (e.g. "lvl_"). An entry with variants (has<Spell>) stands for each of them.
 @Slf4j
+@UtilityClass
 final class VariableCatalog {
     // Suggested after "{": every entry whose syntax starts with "{", in the file's order.
-    static final List<String> NAMES = new ArrayList<>();
+    final List<String> NAMES = new ArrayList<>();
     // Not complete without more typed, e.g. "kc", "lvl_".
-    static final Set<String> REQUIRING_ARGUMENT = new LinkedHashSet<>();
+    final Set<String> REQUIRING_ARGUMENT = new LinkedHashSet<>();
     // Taking "icon" right after the name.
-    static final Set<String> WITH_ICON = new LinkedHashSet<>();
+    final Set<String> WITH_ICON = new LinkedHashSet<>();
     // Other names a variant is also written as, e.g. hasFreezes.
-    static final Map<String, List<String>> ALIASES = new HashMap<>();
-    private static final Map<String, String> DESCRIPTIONS = new HashMap<>();
+    final Map<String, List<String>> ALIASES = new HashMap<>();
+    private final Map<String, String> DESCRIPTIONS = new HashMap<>();
     // Each entry's parameters' "complete" words, in order.
-    private static final Map<String, List<String>> COMPLETIONS = new HashMap<>();
+    private final Map<String, List<String>> COMPLETIONS = new HashMap<>();
     // Lowercase name of each variable typed after "{" -> what to show while typing it, see hints().
-    private static final Map<String, Hint> HINTS = new HashMap<>();
+    private final Map<String, Hint> HINTS = new HashMap<>();
     // A parameter that's one word, optionally "=<value>" or "=N" after it: the word (with its "=").
-    private static final Pattern WORD_OPTION = Pattern.compile("([A-Za-z]+=?)(?:<[^>]*>|N)?");
+    private final Pattern WORD_OPTION = Pattern.compile("([A-Za-z]+=?)(?:<[^>]*>|N)?");
     // Lowercase entry name -> lowercase completed word -> its parameter's description.
-    private static final Map<String, Map<String, String>> COMPLETION_DESCRIPTIONS = new HashMap<>();
+    private final Map<String, Map<String, String>> COMPLETION_DESCRIPTIONS = new HashMap<>();
 
     static {
         try (Reader reader = new InputStreamReader(VariableCatalog.class.getResourceAsStream("variables.json"), StandardCharsets.UTF_8)) {
@@ -52,54 +55,45 @@ final class VariableCatalog {
         }
     }
 
-    private VariableCatalog() {
-    }
-
     @Nullable
-    static String description(String name) {
+    String description(String name) {
         return DESCRIPTIONS.get(name);
     }
 
-    static List<String> completions(String name) {
+    List<String> completions(String name) {
         return COMPLETIONS.getOrDefault(name, Collections.emptyList());
     }
 
     // The description of the parameter word (a suggestion's label, e.g. " icon" or "itemsOnly") completes for
     // variable, any case; null if none.
     @Nullable
-    static String completionDescription(String variable, String word) {
+    String completionDescription(String variable, String word) {
         Map<String, String> words = COMPLETION_DESCRIPTIONS.get(variable.trim().toLowerCase(Locale.ROOT));
         return words == null ? null : words.get(word.replaceFirst("^[\\s,]+", "").toLowerCase(Locale.ROOT));
     }
 
     // A variable's line ("{rsn}: Display name"), its freely typed parameters' ("name: description"), and its
     // "requiresValue" parameters' by the word the value follows ("@" -> "@<dir>: ...").
-    private static final class Hint {
+    @RequiredArgsConstructor
+    private final class Hint {
         // Its parameters follow its name directly (no space in its syntax), e.g. {highlightSW=<col>}, {lvl_<skill>}.
         private final boolean joined;
         @Nullable
         private final String summary;
         private final List<String> parameters;
         private final Map<String, String> valueWords;
-
-        private Hint(boolean joined, @Nullable String summary, List<String> parameters, Map<String, String> valueWords) {
-            this.joined = joined;
-            this.summary = summary;
-            this.parameters = parameters;
-            this.valueWords = valueWords;
-        }
     }
 
     // The variable's own line ("{rsn}: Display name") when partial (what follows "{") is exactly its name, else null.
     @Nullable
-    static String summary(String partial) {
+    String summary(String partial) {
         Hint hint = HINTS.get(partial.toLowerCase(Locale.ROOT));
         return hint == null ? null : hint.summary;
     }
 
     // The free-typed parameters of the variable partial is giving arguments to ("showOneItem ", "highlightSW"); empty
     // if none, or if partial is just the name.
-    static List<String> hints(String partial) {
+    List<String> hints(String partial) {
         String lower = partial.toLowerCase(Locale.ROOT);
         String best = typedName(lower);
         return best == null || lower.equals(best) ? Collections.emptyList() : HINTS.get(best).parameters;
@@ -108,7 +102,7 @@ final class VariableCatalog {
     // The line of the "requiresValue" parameter whose value is being typed at the end of partial ("ground@",
     // "loot vorkath, items=6", "attackStyle weapon=Twisted"): after its word, with no "," or "}" since. Else null.
     @Nullable
-    static String valueHint(String partial) {
+    String valueHint(String partial) {
         String lower = partial.toLowerCase(Locale.ROOT);
         String best = typedName(lower);
         if (best == null) {
@@ -128,7 +122,7 @@ final class VariableCatalog {
 
     // The longest variable name lower (lowercase, what follows "{") is giving arguments to, or null.
     @Nullable
-    private static String typedName(String lower) {
+    private String typedName(String lower) {
         String best = null;
         for (Map.Entry<String, Hint> entry : HINTS.entrySet()) {
             String name = entry.getKey();
@@ -141,7 +135,7 @@ final class VariableCatalog {
         return best;
     }
 
-    private static void add(String key, JsonObject entry) {
+    private void add(String key, JsonObject entry) {
         putDescription(key, entry);
         List<String> completions = new ArrayList<>();
         List<String> hints = new ArrayList<>();
@@ -231,13 +225,13 @@ final class VariableCatalog {
         }
     }
 
-    private static void putDescription(String name, JsonObject entry) {
+    private void putDescription(String name, JsonObject entry) {
         if (entry.has("description")) {
             DESCRIPTIONS.put(name, entry.get("description").getAsString());
         }
     }
 
-    private static List<String> strings(JsonArray array) {
+    private List<String> strings(JsonArray array) {
         List<String> out = new ArrayList<>(array.size());
         array.forEach(element -> out.add(element.getAsString()));
         return out;

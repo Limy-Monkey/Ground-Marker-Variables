@@ -5,20 +5,19 @@ import java.awt.geom.Arc2D;
 import java.awt.image.BufferedImage;
 import java.util.List;
 import javax.annotation.Nullable;
+import lombok.experimental.UtilityClass;
 
 // {split}'s icons drawn as one: each part centered on a shared square, cropped to its half (2 parts), 120 degree
 // wedge (3) or quadrant (4).
+@UtilityClass
 public final class SplitIcons {
-    public static final int MAX_PARTS = 4;
+    public final int MAX_PARTS = 4;
     // A 3-part split's wedge start angles: 12 to 8 o'clock, 4 to 12, 8 to 4.
-    private static final float[] WEDGE_STARTS = {90, 330, 210};
-
-    private SplitIcons() {
-    }
+    private final float[] WEDGE_STARTS = {90, 330, 210};
 
     // Null parts are skipped; null if all are.
     @Nullable
-    public static BufferedImage compose(List<BufferedImage> parts) {
+    public BufferedImage compose(List<BufferedImage> parts) {
         int size = 0;
         for (BufferedImage part : parts) {
             if (part != null) {

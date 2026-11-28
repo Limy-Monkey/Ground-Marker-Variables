@@ -5,20 +5,19 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.experimental.UtilityClass;
 
 import com.groundmarkervariables.variables.label.ConditionalVariable;
 
 // {ground[@dir]} and {/ground} only apply outside any token but a condition on {group} alone (as TileMetaGuard), around
 // content with no conditional (?, || or &&) but one on {group} alone. Others are removed before resolving, leaving their
 // content as normal label text.
+@UtilityClass
 public final class GroundGuard {
-    private static final Pattern TAG = GroundIcons.TAG;
-
-    private GroundGuard() {
-    }
+    private final Pattern TAG = GroundIcons.TAG;
 
     // isVariable: as TileMetaGuard.protect.
-    public static String strip(String label, Predicate<String> isVariable) {
+    public String strip(String label, Predicate<String> isVariable) {
         if (label == null || !TAG.matcher(label).find()) {
             return label;
         }
@@ -74,7 +73,7 @@ public final class GroundGuard {
     }
 
     // A {<condition> ? <branches>} or {a || b} / {a && b} token not on {group} alone, at any depth, between from and to.
-    private static boolean hasConditional(String label, int from, int to, Predicate<String> isVariable) {
+    private boolean hasConditional(String label, int from, int to, Predicate<String> isVariable) {
         for (int i = from; i < to; i++) {
             if (label.charAt(i) != '{') {
                 continue;
@@ -95,7 +94,7 @@ public final class GroundGuard {
     }
 
     // needle outside any nested {...}.
-    private static boolean hasTopLevel(String text, String needle) {
+    private boolean hasTopLevel(String text, String needle) {
         return ConditionalVariable.topLevel(text, 0, needle) >= 0;
     }
 }

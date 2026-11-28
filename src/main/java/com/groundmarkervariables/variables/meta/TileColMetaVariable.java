@@ -6,7 +6,6 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import javax.inject.Inject;
 
 import com.groundmarkervariables.variables.support.NamedColors;
 
@@ -16,10 +15,6 @@ import com.groundmarkervariables.variables.support.NamedColors;
 public class TileColMetaVariable implements MetaVariable {
     static final Args ARGS = Args.of("tileCol=").joined(VALUE)
         .main(() -> Stream.concat(NamedColors.OPACITY_BY_NAME.keySet().stream(), NamedColors.SUGGESTED.stream()).collect(Collectors.toList()), Args.COLOR_ICON);
-
-    @Inject
-    private TileColMetaVariable() {
-    }
 
     @Override
     public Args args() {

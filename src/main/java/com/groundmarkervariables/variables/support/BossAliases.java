@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
+import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.hiscore.HiscoreSkill;
 import net.runelite.client.hiscore.HiscoreSkillType;
@@ -27,30 +28,28 @@ import net.runelite.client.hiscore.HiscoreSkillType;
 // from boss-aliases.json (the bundled one, or GitHub's newer one); unmatched text is title-cased instead, as longBossName
 // does.
 @Slf4j
+@UtilityClass
 public final class BossAliases {
     // Trackable activities with no hiscores entry or short form here.
-    private static final List<String> EXTRA_NAMES = List.of(
+    private final List<String> EXTRA_NAMES = List.of(
         "Jubbly Jive", "Tempor Tantrum", "Gwenith Glide", "Galvek", "Obor chests opened", "Agility Arena Total Ticket");
 
     // Lowercase alias -> canonical name, in the file's order: the bundled file's, loaded on first use, until update()
     // replaces them.
     @Nullable
-    private static volatile Map<String, String> byAlias;
+    private volatile Map<String, String> byAlias;
 
-    private BossAliases() {
-    }
-
-    public static String resolve(String boss) {
+    public String resolve(String boss) {
         String alias = byAlias().get(boss.toLowerCase(Locale.ENGLISH));
         return alias != null ? alias : capitalize(boss);
     }
 
-    public static Set<String> aliases() {
+    public Set<String> aliases() {
         return Collections.unmodifiableSet(byAlias().keySet());
     }
 
     // The short forms of names (any case), e.g. "cox" for "Chambers of Xeric": not the names themselves, nor " - " variants.
-    public static Set<String> aliasesOf(Collection<String> names) {
+    public Set<String> aliasesOf(Collection<String> names) {
         Set<String> aliases = new LinkedHashSet<>();
         for (String alias : aliases()) {
             String boss = resolve(alias);
@@ -62,18 +61,18 @@ public final class BossAliases {
     }
 
     // Every distinct canonical name an alias resolves to, e.g. "Chambers of Xeric".
-    public static Set<String> canonicalNames() {
+    public Set<String> canonicalNames() {
         return new LinkedHashSet<>(byAlias().values());
     }
 
     // A newer boss-aliases.json (see LatestData).
-    public static void update(String json) {
+    public void update(String json) {
         byAlias = parse(new StringReader(json));
     }
 
     // Bosses to suggest: the hiscores' (no "The ", no colon, as BossKillCountTracker keys them), the short forms and
     // names here, and EXTRA_NAMES. hiscoresOnly ({rank}): only bosses on the hiscores.
-    public static Set<String> suggestions(boolean hiscoresOnly) {
+    public Set<String> suggestions(boolean hiscoresOnly) {
         Set<String> names = new LinkedHashSet<>();
         for (HiscoreSkill skill : HiscoreSkill.values()) {
             if (skill.getType() == HiscoreSkillType.BOSS) {
@@ -97,7 +96,7 @@ public final class BossAliases {
         return names;
     }
 
-    private static Map<String, String> byAlias() {
+    private Map<String, String> byAlias() {
         Map<String, String> loaded = byAlias;
         if (loaded == null) {
             try (Reader reader = new InputStreamReader(BossAliases.class.getResourceAsStream("boss-aliases.json"), StandardCharsets.UTF_8)) {
@@ -111,7 +110,7 @@ public final class BossAliases {
         return loaded;
     }
 
-    private static Map<String, String> parse(Reader reader) {
+    private Map<String, String> parse(Reader reader) {
         Map<String, String> aliases = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> alias : new JsonParser().parse(reader).getAsJsonObject().entrySet()) {
             aliases.put(alias.getKey(), alias.getValue().getAsString());
@@ -120,7 +119,7 @@ public final class BossAliases {
     }
 
     // Capitalize bosses to their standard format in osrs
-    private static String capitalize(String value) {
+    private String capitalize(String value) {
         char[] chars = value.toCharArray();
         boolean capitalizeNext = true;
         for (int i = 0; i < chars.length; i++) {

@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
@@ -25,16 +26,17 @@ import net.runelite.client.party.PartyMember;
 
 // Matching items (id, name, quantity) for {hasItem}/{numItem}/{numDoses}/{showItems}, in inventory, equipment,
 // quiver, then rune pouch order. Each holder's items, and its matches by search, are cached until clearCache().
+@UtilityClass
 public final class ItemQuantityFinder {
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    public static final class Match {
+    public final class Match {
         public final int id;
         public final String name;
         public final int quantity;
     }
 
     // A holder's items with their lowercase names, and its matches by search.
-    private static final class ItemSearchCache {
+    private final class ItemSearchCache {
         private final List<Match> items = new ArrayList<>();
         private final List<String> lowerNames = new ArrayList<>();
         private final Map<String, List<Match>> searches = new HashMap<>();
@@ -58,40 +60,37 @@ public final class ItemQuantityFinder {
         }
     }
 
-    private static final long LOCAL = Long.MIN_VALUE;
+    private final long LOCAL = Long.MIN_VALUE;
     // By member id, or LOCAL.
-    private static final Map<Long, ItemSearchCache> CACHES = new HashMap<>();
+    private final Map<Long, ItemSearchCache> CACHES = new HashMap<>();
 
-    private static final int[] RUNE_POUCH_ITEM_IDS = {
+    private final int[] RUNE_POUCH_ITEM_IDS = {
         ItemID.BH_RUNE_POUCH, ItemID.BH_RUNE_POUCH_TROUVER, ItemID.DIVINE_RUNE_POUCH, ItemID.DIVINE_RUNE_POUCH_TROUVER
     };
-    private static final int[] RUNE_POUCH_AMOUNT_VARBITS = {
+    private final int[] RUNE_POUCH_AMOUNT_VARBITS = {
         VarbitID.RUNE_POUCH_QUANTITY_1, VarbitID.RUNE_POUCH_QUANTITY_2, VarbitID.RUNE_POUCH_QUANTITY_3,
         VarbitID.RUNE_POUCH_QUANTITY_4, VarbitID.RUNE_POUCH_QUANTITY_5, VarbitID.RUNE_POUCH_QUANTITY_6
     };
-    private static final int[] RUNE_POUCH_TYPE_VARBITS = {
+    private final int[] RUNE_POUCH_TYPE_VARBITS = {
         VarbitID.RUNE_POUCH_TYPE_1, VarbitID.RUNE_POUCH_TYPE_2, VarbitID.RUNE_POUCH_TYPE_3,
         VarbitID.RUNE_POUCH_TYPE_4, VarbitID.RUNE_POUCH_TYPE_5, VarbitID.RUNE_POUCH_TYPE_6
     };
 
-    private ItemQuantityFinder() {
-    }
-
     // Once per tick, so held items are read again.
-    public static void clearCache() {
+    public void clearCache() {
         CACHES.clear();
     }
 
-    public static List<Match> findAll(Client client, ItemManager itemManager, String search) {
+    public List<Match> findAll(Client client, ItemManager itemManager, String search) {
         return cache(LOCAL, () -> local(client, itemManager)).find(search);
     }
 
     // The same search over a party member's PartyDataService data.
-    public static List<Match> findAll(PartyMember member, ItemManager itemManager, String search) {
+    public List<Match> findAll(PartyMember member, ItemManager itemManager, String search) {
         return cache(member.getMemberId(), () -> member(member, itemManager)).find(search);
     }
 
-    private static ItemSearchCache cache(long holder, Supplier<ItemSearchCache> build) {
+    private ItemSearchCache cache(long holder, Supplier<ItemSearchCache> build) {
         ItemSearchCache cache = CACHES.get(holder);
         if (cache == null) {
             cache = build.get();
@@ -100,7 +99,7 @@ public final class ItemQuantityFinder {
         return cache;
     }
 
-    private static ItemSearchCache local(Client client, ItemManager itemManager) {
+    private ItemSearchCache local(Client client, ItemManager itemManager) {
         ItemSearchCache cache = new ItemSearchCache();
         ItemContainer inventory = client.getItemContainer(InventoryID.INVENTORY);
         addItems(cache, inventory == null ? null : inventory.getItems(), itemManager);
@@ -119,7 +118,7 @@ public final class ItemQuantityFinder {
         return cache;
     }
 
-    private static ItemSearchCache member(PartyMember member, ItemManager itemManager) {
+    private ItemSearchCache member(PartyMember member, ItemManager itemManager) {
         ItemSearchCache cache = new ItemSearchCache();
         addItems(cache, member.getInv(), itemManager);
         addItems(cache, member.getWorn(), itemManager);
@@ -128,7 +127,7 @@ public final class ItemQuantityFinder {
         return cache;
     }
 
-    private static void addItems(ItemSearchCache cache, Item[] items, ItemManager itemManager) {
+    private void addItems(ItemSearchCache cache, Item[] items, ItemManager itemManager) {
         if (items == null) {
             return;
         }
@@ -142,7 +141,7 @@ public final class ItemQuantityFinder {
     }
 
     // The rune pouch's runes as items, if inventory holds one (any kind); else none. Also RuneCounter's.
-    public static Item[] runePouch(Client client, @Nullable Item[] inventory) {
+    public Item[] runePouch(Client client, @Nullable Item[] inventory) {
         List<Item> runes = new ArrayList<>();
         if (hasRunePouch(inventory)) {
             EnumComposition runepouchEnum = client.getEnum(EnumID.RUNEPOUCH_RUNE);
@@ -157,7 +156,7 @@ public final class ItemQuantityFinder {
         return runes.toArray(new Item[0]);
     }
 
-    public static boolean hasRunePouch(@Nullable Item[] inventory) {
+    public boolean hasRunePouch(@Nullable Item[] inventory) {
         for (int runePouchId : RUNE_POUCH_ITEM_IDS) {
             if (itemCount(inventory, runePouchId) > 0) {
                 return true;
@@ -167,7 +166,7 @@ public final class ItemQuantityFinder {
     }
 
     // The total quantity of itemId in items.
-    public static int itemCount(@Nullable Item[] items, int itemId) {
+    public int itemCount(@Nullable Item[] items, int itemId) {
         int total = 0;
         if (items != null) {
             for (Item item : items) {

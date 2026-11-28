@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.experimental.UtilityClass;
 
 import com.groundmarkervariables.variables.label.ConditionalVariable;
 import com.groundmarkervariables.variables.label.MetronomeLabelVariable;
@@ -27,19 +28,17 @@ import com.groundmarkervariables.variables.label.MetronomeLabelVariable;
 //
 // These steps of course block the basic "{cond ? {tileCol}}"
 // It also blocks more complex "{metronome{lvl_attack}}" obfuscation attempts
+@UtilityClass
 public final class TileMetaGuard {
-    private static final List<Pattern> TILE_META = List.of(TileColMetaVariable.ARGS.pattern(), HighlightMetaVariable.ARGS.pattern(),
+    private final List<Pattern> TILE_META = List.of(TileColMetaVariable.ARGS.pattern(), HighlightMetaVariable.ARGS.pattern(),
         BorderWidthMetaVariable.ARGS.pattern(), MetronomeLabelVariable.ARGS.pattern());
-    private static final char PLACEHOLDER_START = '';
-    private static final char PLACEHOLDER_END = '';
-    private static final Pattern COMPARISON = Pattern.compile("(.+?)\\s*(==|!=|<=|>=|<|>)\\s*(.*)");
-    private static final Pattern GROUP = Pattern.compile("group\\s+[^{}?:<>=!,|&()]+", Pattern.CASE_INSENSITIVE);
-
-    private TileMetaGuard() {
-    }
+    private final char PLACEHOLDER_START = '';
+    private final char PLACEHOLDER_END = '';
+    private final Pattern COMPARISON = Pattern.compile("(.+?)\\s*(==|!=|<=|>=|<|>)\\s*(.*)");
+    private final Pattern GROUP = Pattern.compile("group\\s+[^{}?:<>=!,|&()]+", Pattern.CASE_INSENSITIVE);
 
     // isVariable: whether text resolves as a variable, so a comparison against it isn't on {group} alone.
-    public static String protect(String label, List<String> tokens, Predicate<String> isVariable) {
+    public String protect(String label, List<String> tokens, Predicate<String> isVariable) {
         List<int[]> allowed = new ArrayList<>();
         for (Pattern pattern : TILE_META) {
             Matcher matcher = pattern.matcher(label);
@@ -61,7 +60,7 @@ public final class TileMetaGuard {
         return out.append(label.substring(last)).toString();
     }
 
-    public static String restore(String resolved, List<String> tokens) {
+    public String restore(String resolved, List<String> tokens) {
         if (resolved == null) {
             return null;
         }
@@ -73,7 +72,7 @@ public final class TileMetaGuard {
     }
 
     // True if every token enclosing pos is a condition on {group} alone, with pos in a branch.
-    static boolean allowed(String label, int pos, Predicate<String> isVariable) {
+    boolean allowed(String label, int pos, Predicate<String> isVariable) {
         Deque<Integer> open = new ArrayDeque<>();
         for (int i = 0; i < pos; i++) {
             char c = label.charAt(i);
@@ -100,7 +99,7 @@ public final class TileMetaGuard {
     }
 
     // Each &&/|| part is "group <name>", or one compared with a literal (or [list]).
-    static boolean groupOnly(String condition, Predicate<String> isVariable) {
+    boolean groupOnly(String condition, Predicate<String> isVariable) {
         if (condition.contains("{")) {
             return false;
         }
@@ -121,12 +120,12 @@ public final class TileMetaGuard {
         return true;
     }
 
-    static int topLevelQuestion(String text) {
+    int topLevelQuestion(String text) {
         return ConditionalVariable.topLevel(text, 0, "?");
     }
 
     // Each placeholder (start, its index in parts, end) back to its part; last first, as one may hold an earlier one's.
-    public static String putBack(String text, List<String> parts, char start, char end) {
+    public String putBack(String text, List<String> parts, char start, char end) {
         for (int i = parts.size() - 1; i >= 0; i--) {
             text = text.replace(start + String.valueOf(i) + end, parts.get(i));
         }

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import javax.annotation.Nullable;
+import lombok.experimental.UtilityClass;
 import net.runelite.api.Client;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.InventoryID;
@@ -19,15 +20,13 @@ import net.runelite.client.party.PartyMember;
 
 // Shared "how many of X does the player actually have available" logic for any variable
 // that needs to reason about spell reagents (SpellVariables). The rune pouch is ItemQuantityFinder's.
+@UtilityClass
 public final class RuneCounter {
-    private RuneCounter() {
-    }
-
-    private static final long LOCAL = Long.MIN_VALUE;
+    private final long LOCAL = Long.MIN_VALUE;
     // hasRunes results until clearCache(), by member id (or LOCAL) then rune set.
-    private static final Map<Long, Map<Map<Integer, Integer>, Boolean>> HAS_RUNES = new HashMap<>();
+    private final Map<Long, Map<Map<Integer, Integer>, Boolean>> HAS_RUNES = new HashMap<>();
 
-    private static final Map<Integer, int[]> INFINITE_RUNE_WEAPONS = Map.of(
+    private final Map<Integer, int[]> INFINITE_RUNE_WEAPONS = Map.of(
         ItemID.FIRERUNE, new int[] {
             ItemID.STAFF_OF_FIRE, ItemID.FIRE_BATTLESTAFF, ItemID.MYSTIC_FIRE_STAFF,
             ItemID.LAVA_BATTLESTAFF, ItemID.MYSTIC_LAVA_STAFF, ItemID.LAVA_BATTLESTAFF_PRETTY, ItemID.MYSTIC_LAVA_STAFF_PRETTY,
@@ -59,7 +58,7 @@ public final class RuneCounter {
 
     // All 7 combination runes (oldschool.runescape.wiki/w/Combination_rune) — usable as either
     // of their two components. We only check whether one exists, not how many.
-    private static final Map<Integer, int[]> COMBO_RUNE_COMPONENTS = Map.ofEntries(
+    private final Map<Integer, int[]> COMBO_RUNE_COMPONENTS = Map.ofEntries(
         Map.entry(ItemID.MISTRUNE, new int[] { ItemID.AIRRUNE, ItemID.WATERRUNE }),
         Map.entry(ItemID.DUSTRUNE, new int[] { ItemID.AIRRUNE, ItemID.EARTHRUNE }),
         Map.entry(ItemID.MUDRUNE, new int[] { ItemID.WATERRUNE, ItemID.EARTHRUNE }),
@@ -69,19 +68,19 @@ public final class RuneCounter {
         Map.entry(ItemID.AETHERRUNE, new int[] { ItemID.COSMICRUNE, ItemID.SOULRUNE }));
 
     // runeId -> combo runes that count as it
-    private static final Map<Integer, int[]> SUBSTITUTES_BY_RUNE = buildSubstitutesByRune();
+    private final Map<Integer, int[]> SUBSTITUTES_BY_RUNE = buildSubstitutesByRune();
 
     // Worn in the shield slot: charged tomes and Devil's element.
-    private static final Map<Integer, int[]> INFINITE_RUNE_OFFHANDS = Map.of(
+    private final Map<Integer, int[]> INFINITE_RUNE_OFFHANDS = Map.of(
         ItemID.FIRERUNE, new int[] { ItemID.TOME_OF_FIRE, ItemID.DEVILS_ELEMENT },
         ItemID.WATERRUNE, new int[] { ItemID.TOME_OF_WATER, ItemID.DEVILS_ELEMENT },
         ItemID.EARTHRUNE, new int[] { ItemID.TOME_OF_EARTH, ItemID.DEVILS_ELEMENT },
         ItemID.AIRRUNE, new int[] { ItemID.DEVILS_ELEMENT });
 
-    private static final Map<Integer, Set<Integer>> WEAPON_SOURCES = bySource(INFINITE_RUNE_WEAPONS);
-    private static final Map<Integer, Set<Integer>> OFFHAND_SOURCES = bySource(INFINITE_RUNE_OFFHANDS);
+    private final Map<Integer, Set<Integer>> WEAPON_SOURCES = bySource(INFINITE_RUNE_WEAPONS);
+    private final Map<Integer, Set<Integer>> OFFHAND_SOURCES = bySource(INFINITE_RUNE_OFFHANDS);
 
-    private static Map<Integer, int[]> buildSubstitutesByRune() {
+    private Map<Integer, int[]> buildSubstitutesByRune() {
         Map<Integer, List<Integer>> byRune = new HashMap<>();
         COMBO_RUNE_COMPONENTS.forEach((combo, components) -> {
             for (int component : components) {
@@ -95,12 +94,12 @@ public final class RuneCounter {
     }
 
     // Once per tick, so held runes are counted again.
-    public static void clearCache() {
+    public void clearCache() {
         HAS_RUNES.clear();
     }
 
     // runes: rune id -> amount.
-    public static boolean hasRunes(Client client, Map<Integer, Integer> runes) {
+    public boolean hasRunes(Client client, Map<Integer, Integer> runes) {
         return HAS_RUNES.computeIfAbsent(LOCAL, k -> new HashMap<>()).computeIfAbsent(runes, r -> {
             Item[] inventory = items(client, InventoryID.INVENTORY);
             return hasRunes(r, inventory, items(client, InventoryID.EQUIPMENT), counter(inventory, ItemQuantityFinder.runePouch(client, inventory)));
@@ -108,7 +107,7 @@ public final class RuneCounter {
     }
 
     // The same, from a party member's PartyDataService inventory, gear and rune pouch.
-    public static boolean hasRunes(PartyMember member, Map<Integer, Integer> runes) {
+    public boolean hasRunes(PartyMember member, Map<Integer, Integer> runes) {
         return HAS_RUNES.computeIfAbsent(member.getMemberId(), k -> new HashMap<>()).computeIfAbsent(runes, r -> {
             Item[] inventory = member.getInv();
             return hasRunes(r, inventory, member.getWorn(), counter(inventory, ItemQuantityFinder.hasRunePouch(inventory) ? member.getRunepouch() : null));
@@ -116,13 +115,13 @@ public final class RuneCounter {
     }
 
     // A rune's count: in inventory, plus in the rune pouch (null if none).
-    private static ToIntFunction<Integer> counter(@Nullable Item[] inventory, @Nullable Item[] pouch) {
+    private ToIntFunction<Integer> counter(@Nullable Item[] inventory, @Nullable Item[] pouch) {
         return rune -> ItemQuantityFinder.itemCount(inventory, rune) + ItemQuantityFinder.itemCount(pouch, rune);
     }
 
     // With some choice of weapon and offhand, worn or in the inventory to equip instead. Each one
     // worn can be an infinite source.
-    private static boolean hasRunes(Map<Integer, Integer> runes, @Nullable Item[] inventory, @Nullable Item[] worn, ToIntFunction<Integer> count) {
+    private boolean hasRunes(Map<Integer, Integer> runes, @Nullable Item[] inventory, @Nullable Item[] worn, ToIntFunction<Integer> count) {
         for (int weapon : choices(worn, EquipmentInventorySlot.WEAPON, inventory, WEAPON_SOURCES)) {
             for (int offhand : choices(worn, EquipmentInventorySlot.SHIELD, inventory, OFFHAND_SOURCES)) {
                 if (hasRunes(runes, count, WEAPON_SOURCES.get(weapon), OFFHAND_SOURCES.get(offhand))) {
@@ -133,7 +132,7 @@ public final class RuneCounter {
         return false;
     }
 
-    private static boolean hasRunes(Map<Integer, Integer> runes, ToIntFunction<Integer> count, @Nullable Set<Integer> weaponRunes,
+    private boolean hasRunes(Map<Integer, Integer> runes, ToIntFunction<Integer> count, @Nullable Set<Integer> weaponRunes,
         @Nullable Set<Integer> offhandRunes) {
         for (Map.Entry<Integer, Integer> rune : runes.entrySet()) {
             int runeId = rune.getKey();
@@ -146,7 +145,7 @@ public final class RuneCounter {
     }
 
     // The worn item in slot (-1 if none), plus each source in the inventory.
-    private static Set<Integer> choices(@Nullable Item[] worn, EquipmentInventorySlot slot, @Nullable Item[] inventory,
+    private Set<Integer> choices(@Nullable Item[] worn, EquipmentInventorySlot slot, @Nullable Item[] inventory,
         Map<Integer, Set<Integer>> sources) {
         Set<Integer> choices = new LinkedHashSet<>();
         Item wornItem = worn == null || slot.getSlotIdx() >= worn.length ? null : worn[slot.getSlotIdx()];
@@ -162,13 +161,13 @@ public final class RuneCounter {
     }
 
     @Nullable
-    private static Item[] items(Client client, InventoryID inventoryId) {
+    private Item[] items(Client client, InventoryID inventoryId) {
         ItemContainer container = client.getItemContainer(inventoryId);
         return container == null ? null : container.getItems();
     }
 
     // Item id -> the runes it's an infinite source of.
-    private static Map<Integer, Set<Integer>> bySource(Map<Integer, int[]> sourcesByRune) {
+    private Map<Integer, Set<Integer>> bySource(Map<Integer, int[]> sourcesByRune) {
         Map<Integer, Set<Integer>> bySource = new HashMap<>();
         sourcesByRune.forEach((rune, items) -> {
             for (int item : items) {
@@ -179,7 +178,7 @@ public final class RuneCounter {
     }
 
     // Any quantity of a combo rune covering runeId counts as satisfying it.
-    private static boolean hasSubstitute(ToIntFunction<Integer> count, int runeId) {
+    private boolean hasSubstitute(ToIntFunction<Integer> count, int runeId) {
         int[] substitutes = SUBSTITUTES_BY_RUNE.get(runeId);
         if (substitutes == null) {
             return false;
@@ -194,7 +193,7 @@ public final class RuneCounter {
         return false;
     }
 
-    public static int itemCount(Client client, InventoryID inventoryId, int itemId) {
+    public int itemCount(Client client, InventoryID inventoryId, int itemId) {
         return ItemQuantityFinder.itemCount(items(client, inventoryId), itemId);
     }
 }

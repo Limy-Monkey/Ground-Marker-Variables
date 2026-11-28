@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
@@ -55,6 +56,7 @@ public class LootTrackerRecords {
     }
 
     // A monster's loot: its name as Loot Tracker has it, and nothing found if it has none.
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     public static final class Record {
         public final String name;
         public final boolean found;
@@ -62,14 +64,6 @@ public class LootTrackerRecords {
         public final long gp;
         // Item ID (as dropped, maybe noted) -> quantity.
         public final Map<Integer, Integer> quantities;
-
-        Record(String name, boolean found, int kills, long gp, Map<Integer, Integer> quantities) {
-            this.name = name;
-            this.found = found;
-            this.kills = kills;
-            this.gp = gp;
-            this.quantities = quantities;
-        }
 
         // Both monsters' loot added up, named "<this> + <other>".
         public Record plus(Record other) {

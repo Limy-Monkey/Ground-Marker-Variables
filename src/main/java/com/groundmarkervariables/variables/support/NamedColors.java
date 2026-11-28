@@ -15,35 +15,34 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 
 // Color names usable as <col=NAME>, e.g. <col=red> -> <col=FF0000>: named-colors.json, plus highlight and limy.
 @Slf4j
+@UtilityClass
 public final class NamedColors {
-    private static final String LIMY = "limy";
+    private final String LIMY = "limy";
     // The Highlight Color config option's color; see setHighlight.
-    private static final String HIGHLIGHT = "highlight";
-    private static final Map<String, String> COLORS = createHexByName();
-    public static final Map<String, String> HEX_BY_NAME = Collections.unmodifiableMap(COLORS);
+    private final String HIGHLIGHT = "highlight";
+    private final Map<String, String> COLORS = createHexByName();
+    public final Map<String, String> HEX_BY_NAME = Collections.unmodifiableMap(COLORS);
     // Offered as suggestions: all but limy, which works but stays unlisted.
-    public static final Set<String> SUGGESTED = HEX_BY_NAME.keySet().stream().filter(name -> !name.equals(LIMY))
+    public final Set<String> SUGGESTED = HEX_BY_NAME.keySet().stream().filter(name -> !name.equals(LIMY))
         .collect(Collectors.toCollection(LinkedHashSet::new));
 
     // Opacity-only names for {tileCol=...} (not valid in <col=...>/{col=...}) -- percent values.
-    public static final Map<String, Integer> OPACITY_BY_NAME = createOpacityByName();
+    public final Map<String, Integer> OPACITY_BY_NAME = createOpacityByName();
 
     // <col=NAME>, {col=HEX|NAME} as an alias for <col=...>, and {/col} as an alias for </col>.
-    private static final Pattern COLOR_ALIAS_PATTERN = Pattern.compile(
+    private final Pattern COLOR_ALIAS_PATTERN = Pattern.compile(
         "<col=(" + String.join("|", HEX_BY_NAME.keySet()) + ")>"
             + "|\\{col=([0-9a-fA-F]{2,6}|" + String.join("|", HEX_BY_NAME.keySet()) + ")\\}"
             + "|\\{/col\\}",
         Pattern.CASE_INSENSITIVE);
 
-    private NamedColors() {
-    }
-
     // named-colors.json's colors in its order, then limy.
-    private static Map<String, String> createHexByName() {
+    private Map<String, String> createHexByName() {
         Map<String, String> colors = new LinkedHashMap<>();
         try (Reader reader = new InputStreamReader(NamedColors.class.getResourceAsStream("named-colors.json"), StandardCharsets.UTF_8)) {
             for (Map.Entry<String, JsonElement> color : new JsonParser().parse(reader).getAsJsonObject().getAsJsonObject("colors").entrySet()) {
@@ -58,11 +57,11 @@ public final class NamedColors {
     }
 
     // highlight's color, from the Highlight Color config option.
-    public static void setHighlight(Color color) {
+    public void setHighlight(Color color) {
         COLORS.put(HIGHLIGHT, String.format("%06X", color.getRGB() & 0xFFFFFF));
     }
 
-    private static Map<String, Integer> createOpacityByName() {
+    private Map<String, Integer> createOpacityByName() {
         Map<String, Integer> opacities = new LinkedHashMap<>();
         opacities.put("invis", 0);
         opacities.put("translucent", 50);
@@ -72,7 +71,7 @@ public final class NamedColors {
     }
 
     // <col=NAME>/{col=HEX|NAME} become <col=HEX>; {/col} becomes </col> (still unresolved).
-    public static String expandColorAliases(String text) {
+    public String expandColorAliases(String text) {
         Matcher matcher = COLOR_ALIAS_PATTERN.matcher(text);
         if (!matcher.find()) {
             return text;

@@ -6,22 +6,21 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 
 // {align=left/right/center} / {/align} -- scoped from the line it's on through the next
 // {align}/{/align} (which resets to center), so it's handled separately from MetaVariable.
+@UtilityClass
 final class LineAlignment {
-    private static final Pattern TOKEN = Pattern.compile("\\{align=(left|right|center)\\}|\\{/align\\}", Pattern.CASE_INSENSITIVE);
-
-    private LineAlignment() {
-    }
+    private final Pattern TOKEN = Pattern.compile("\\{align=(left|right|center)\\}|\\{/align\\}", Pattern.CASE_INSENSITIVE);
 
     @RequiredArgsConstructor
-    static final class Result {
+    final class Result {
         final String label;
         final List<TextAlign> lineAlignments;
     }
 
-    static Result strip(String label) {
+    Result strip(String label) {
         String[] rawLines = label.split("\\\\n", -1);
         List<String> strippedLines = new ArrayList<>();
         List<TextAlign> alignments = new ArrayList<>();

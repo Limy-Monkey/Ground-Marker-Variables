@@ -44,16 +44,12 @@ public class Emojis {
     private static final String RESOURCES = "/com/groundmarkervariables/";
 
     // One set's names (name -> codepoint) and images (codepoint -> PNG bytes, read from its zip on first use).
+    @RequiredArgsConstructor
     private static final class ImageSet {
         private final Map<String, String> names;
         private final String zip;
         @Nullable
         private Map<String, byte[]> pngs;
-
-        private ImageSet(Map<String, String> names, String zip) {
-            this.names = names;
-            this.zip = zip;
-        }
 
         @Nullable
         private byte[] png(String codepoint) {

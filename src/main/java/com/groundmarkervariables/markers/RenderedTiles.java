@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.annotation.Nullable;
-import javax.inject.Inject;
 import javax.inject.Singleton;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
@@ -38,10 +37,6 @@ public class RenderedTiles {
     private final List<TileSource> sources = new CopyOnWriteArrayList<>();
     private final Set<WorldView> tracked = ConcurrentHashMap.newKeySet();
     private final Map<WorldView, Tiles> byWorldView = new ConcurrentHashMap<>();
-
-    @Inject
-    private RenderedTiles() {
-    }
 
     public void setSources(List<TileSource> sources) {
         this.sources.clear();

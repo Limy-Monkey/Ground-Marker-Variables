@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.Skill;
 
 // A variable's arguments, declared once: an optional main one, then options after commas or spaces -- flags
@@ -59,7 +61,9 @@ public final class Args {
     private Function<String, String> mainIcon = NO_ICON;
     // A main name's suggestion description; null for variables.json's.
     private Function<String, String> mainDescription = main -> null;
+    @Getter
     private boolean mainOptional;
+    @Getter
     private boolean joined;
     // A joined main argument's regex.
     private String joinedMain = "\\w+?";
@@ -76,6 +80,7 @@ public final class Args {
     private Pattern token;
     private Pattern optionOnly;
 
+    @RequiredArgsConstructor
     private static final class Option {
         private final String word;
         private final String regex;
@@ -86,15 +91,6 @@ public final class Args {
         private final Predicate<String> when;
         private boolean listed = true;
         private boolean repeatable;
-
-        private Option(String word, String regex, Function<String, Collection<String>> values, Function<String, String> icon,
-            Predicate<String> when) {
-            this.word = word;
-            this.regex = regex;
-            this.values = values;
-            this.icon = icon;
-            this.when = when;
-        }
 
         private boolean isValue() {
             return regex.endsWith(TEXT);
@@ -170,13 +166,6 @@ public final class Args {
         return joined();
     }
 
-    public boolean isJoined() {
-        return joined;
-    }
-
-    public boolean isMainOptional() {
-        return mainOptional;
-    }
 
     public Args flag(String... words) {
         for (String word : words) {

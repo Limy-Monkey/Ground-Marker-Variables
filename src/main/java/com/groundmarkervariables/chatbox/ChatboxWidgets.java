@@ -10,6 +10,7 @@ import java.util.function.IntConsumer;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Provider;
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.FontID;
 import net.runelite.api.FontTypeFace;
 import net.runelite.api.widgets.JavaScriptCallback;
@@ -28,6 +29,7 @@ import net.runelite.client.util.Text;
 
 // Widgets for chatbox panels, placed from the container's top and revalidated; set only non-layout properties after.
 // Static, except logo(), which needs the chatboxes it opens.
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public final class ChatboxWidgets {
     public static final int SCROLLBAR_WIDTH = 14;
     public static final int HOVER_COLOR = 0x444444;
@@ -51,15 +53,6 @@ public final class ChatboxWidgets {
     private final Provider<MarkerSetManager> markerSetManagerProvider;
     private final Provider<MarkerManager> markerManagerProvider;
     private final ConfigManager configManager;
-
-    @Inject
-    private ChatboxWidgets(ChatboxPanelManager chatboxPanelManager, Provider<MarkerSetManager> markerSetManagerProvider,
-        Provider<MarkerManager> markerManagerProvider, ConfigManager configManager) {
-        this.configManager = configManager;
-        this.chatboxPanelManager = chatboxPanelManager;
-        this.markerSetManagerProvider = markerSetManagerProvider;
-        this.markerManagerProvider = markerManagerProvider;
-    }
 
     // The chatboxes' text font: RuneScape 12, or PLAIN_11 once toggled by "_".
     public int fontId() {

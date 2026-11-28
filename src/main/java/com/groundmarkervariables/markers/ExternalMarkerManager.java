@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import javax.inject.Singleton;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
@@ -50,6 +51,7 @@ public class ExternalMarkerManager implements TileSource {
     private long order;
     // Marker Sets, while open: told when a group is set or cleared.
     @Nullable
+    @Setter(AccessLevel.PACKAGE)
     private Runnable listener;
 
     public void shutDown() {
@@ -86,10 +88,6 @@ public class ExternalMarkerManager implements TileSource {
             }
         }
         hidesChanged();
-    }
-
-    void setListener(@Nullable Runnable listener) {
-        this.listener = listener;
     }
 
     // Each group as a marker set for Marker Sets: titled by its name, by its plugin, one entry per label.

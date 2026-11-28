@@ -12,29 +12,28 @@ import java.time.temporal.TemporalAccessor;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.experimental.UtilityClass;
 
 // Parses a bare date literal for MathVariable's date countdown -- "Oct 20"/"October 20",
 // optionally with an explicit year, or slash/dash numeric ("10/20", "10-20-2026") using the
 // system locale's own day/month order. No year specified always means the current year.
+@UtilityClass
 public final class DateLiteralParser {
-    private static final DateTimeFormatter[] MONTH_DAY_FORMATS = {
+    private final DateTimeFormatter[] MONTH_DAY_FORMATS = {
         caseInsensitive("MMM d"),
         caseInsensitive("MMMM d"),
     };
-    private static final DateTimeFormatter[] MONTH_DAY_YEAR_FORMATS = {
+    private final DateTimeFormatter[] MONTH_DAY_YEAR_FORMATS = {
         caseInsensitive("MMM d yyyy"),
         caseInsensitive("MMMM d yyyy"),
     };
-    private static final Pattern NUMERIC_DATE = Pattern.compile("(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?");
+    private final Pattern NUMERIC_DATE = Pattern.compile("(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?");
 
-    private DateLiteralParser() {
-    }
-
-    private static DateTimeFormatter caseInsensitive(String pattern) {
+    private DateTimeFormatter caseInsensitive(String pattern) {
         return new DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH);
     }
 
-    public static LocalDate parse(String text) {
+    public LocalDate parse(String text) {
         String trimmed = text.trim().replace(",", "");
 
         LocalDate date = parseWithFormats(trimmed, MONTH_DAY_YEAR_FORMATS);
@@ -50,7 +49,7 @@ public final class DateLiteralParser {
         return parseNumeric(trimmed);
     }
 
-    private static LocalDate parseWithFormats(String text, DateTimeFormatter[] formats) {
+    private LocalDate parseWithFormats(String text, DateTimeFormatter[] formats) {
         for (DateTimeFormatter format : formats) {
             try {
                 return LocalDate.parse(text, format);
@@ -63,7 +62,7 @@ public final class DateLiteralParser {
 
     // "MMM d"/"MMMM d" alone can't parse to a LocalDate (no year) -- read the fields back out
     // and combine with the current year instead.
-    private static LocalDate parseMonthDay(String text) {
+    private LocalDate parseMonthDay(String text) {
         for (DateTimeFormatter format : MONTH_DAY_FORMATS) {
             try {
                 TemporalAccessor parsed = format.parse(text);
@@ -76,7 +75,7 @@ public final class DateLiteralParser {
         return null;
     }
 
-    private static LocalDate parseNumeric(String text) {
+    private LocalDate parseNumeric(String text) {
         Matcher matcher = NUMERIC_DATE.matcher(text);
         if (!matcher.matches()) {
             return null;
@@ -96,7 +95,7 @@ public final class DateLiteralParser {
         }
     }
 
-    private static boolean isDayFirstLocale() {
+    private boolean isDayFirstLocale() {
         Locale locale = Locale.getDefault();
         String pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
             FormatStyle.SHORT, null, Chronology.ofLocale(locale), locale);

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.coords.WorldPoint;
 
@@ -30,17 +31,18 @@ import net.runelite.api.coords.WorldPoint;
 // "worldMapLocations" (scripts/build-region-names.py, from the game cache) name the rest, by the world map drawing the
 // tile (see name(point, map)): "maps", each but the surface's name by id; "labels", the surface's [name, x, y].
 @Slf4j
+@UtilityClass
 public final class RegionNames {
     // The world map list's Gielinor Surface (see WorldMapPins#mapAt).
-    public static final int SURFACE_MAP = 0;
-    private static final String LOCATIONS = "worldMapLocations";
+    public final int SURFACE_MAP = 0;
+    private final String LOCATIONS = "worldMapLocations";
     // Within this many tiles of a label, its name alone; further, with a direction.
-    private static final int NEAR = 48;
-    private static final String[] DIRECTIONS = {"East", "North-east", "North", "North-west", "West", "South-west", "South", "South-east"};
+    private final int NEAR = 48;
+    private final String[] DIRECTIONS = {"East", "North-east", "North", "North-west", "West", "South-west", "South", "South-east"};
 
     // Bounds within a region: a box (inclusive world x/y, any plane) and/or a range of planes.
     @RequiredArgsConstructor
-    private static final class Bounds {
+    private final class Bounds {
         private final String name;
         private final int minX;
         private final int minY;
@@ -55,7 +57,7 @@ public final class RegionNames {
         }
     }
 
-    private static final class Names {
+    private final class Names {
         // Whole regions; a region listed twice takes the later name.
         private final Map<Integer, String> byRegion = new HashMap<>();
         // Checked before whole regions, the first containing a tile naming it.
@@ -67,13 +69,10 @@ public final class RegionNames {
 
     // The bundled file's, loaded on first use, until update() replaces them.
     @Nullable
-    private static volatile Names names;
-
-    private RegionNames() {
-    }
+    private volatile Names names;
 
     @Nullable
-    public static String name(WorldPoint point) {
+    public String name(WorldPoint point) {
         Names names = names();
         List<Bounds> boundsList = names.bounds.get(point.getRegionID());
         if (boundsList != null) {
@@ -89,7 +88,7 @@ public final class RegionNames {
     // As name(point), else by map, the world map drawing it (WorldMapPins#mapAt; null while unknown): another map's name,
     // e.g. "Brimhaven Dungeon", or on the surface the nearest label's, e.g. "North-east of Varrock".
     @Nullable
-    public static String name(WorldPoint point, @Nullable Integer map) {
+    public String name(WorldPoint point, @Nullable Integer map) {
         String name = name(point);
         if (name != null) { return name; }
         if (map == null) { return null; }
@@ -112,16 +111,16 @@ public final class RegionNames {
 
     // A world map's name by id (but the surface's), e.g. "Brimhaven Dungeon"; null if unknown.
     @Nullable
-    public static String mapName(int map) {
+    public String mapName(int map) {
         return names().maps.get(map);
     }
 
     // A newer region-names.json (see LatestData).
-    public static void update(String json) {
+    public void update(String json) {
         names = parse(new StringReader(json));
     }
 
-    private static Names names() {
+    private Names names() {
         Names loaded = names;
         if (loaded == null) {
             try (Reader reader = new InputStreamReader(RegionNames.class.getResourceAsStream("region-names.json"), StandardCharsets.UTF_8)) {
@@ -135,7 +134,7 @@ public final class RegionNames {
         return loaded;
     }
 
-    private static Names parse(Reader reader) {
+    private Names parse(Reader reader) {
         Names names = new Names();
         for (Map.Entry<String, JsonElement> area : new JsonParser().parse(reader).getAsJsonObject().entrySet()) {
             String name = area.getKey();
@@ -172,7 +171,7 @@ public final class RegionNames {
     }
 
     // bounds' two-number field, or first/second if it has none.
-    private static int[] pair(JsonObject bounds, String field, int first, int second) {
+    private int[] pair(JsonObject bounds, String field, int first, int second) {
         if (!bounds.has(field)) {
             return new int[]{first, second};
         }
