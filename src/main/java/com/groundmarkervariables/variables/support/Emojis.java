@@ -27,7 +27,9 @@ import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.util.ImageUtil;
 
@@ -234,16 +236,10 @@ public class Emojis {
     }
 
     // The names and aliases files: "names" (index.json, unicode/names.json) or "aliases" (aliases.json).
+    @Getter
+    @Accessors(fluent = true)
     private static final class Index {
         Map<String, String> names;
         Map<String, String> aliases;
-
-        Map<String, String> names() {
-            return names;
-        }
-
-        Map<String, String> aliases() {
-            return aliases;
-        }
     }
 }

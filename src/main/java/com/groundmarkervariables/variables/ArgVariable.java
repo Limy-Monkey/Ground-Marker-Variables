@@ -9,31 +9,33 @@ import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 import net.runelite.client.party.PartyMember;
 
 // A one-argument LabelVariable defined inline (see ArgVariables): {name <arg>}, arg trimmed and ending before any of
 // {}?:<>=!, (so a trailing comparator isn't part of it). Plain is value(arg)'s text, unavailable while null; Rich is
 // rich(arg, Plain), which may itself be null.
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
+@Accessors(fluent = true)
 public class ArgVariable implements LabelVariable {
     private final String name;
+    @Getter
     private Pattern pattern;
+    // Usable in MathVariable.
+    @Getter
     private final boolean numeric;
     private final Function<String, Object> value;
     private final BiFunction<String, String, String> rich;
     // Autocomplete's suggestions for arg, if any (see suggest()).
     @Nullable
+    @Getter
     private Args args;
     private boolean joined;
 
     // name: e.g. "kc". numeric: usable in MathVariable.
     public ArgVariable(String name, boolean numeric, Function<String, Object> value, BiFunction<String, String, String> rich) {
         this(name, Pattern.compile("\\{" + name + "\\s+([^{}?:<>=!,]+?)\\s*\\}", Pattern.CASE_INSENSITIVE), numeric, value, rich, null, false);
-    }
-
-
-    public boolean numeric() {
-        return numeric;
     }
 
     // arg is one word right after the name, e.g. {lvl_attack}.
@@ -62,21 +64,10 @@ public class ArgVariable implements LabelVariable {
         return this;
     }
 
-    @Nullable
-    @Override
-    public Args args() {
-        return args;
-    }
-
     // Also in {party} rows: member's value and Rich Text there, and row(arg, Plain) for our own row.
     public ArgVariable party(BiFunction<String, PartyMember, Object> member, BiFunction<String, PartyMember, String> memberRich,
         BiFunction<String, String, String> row) {
         return new Party(this, member, memberRich, row);
-    }
-
-    @Override
-    public Pattern pattern() {
-        return pattern;
     }
 
     @Override

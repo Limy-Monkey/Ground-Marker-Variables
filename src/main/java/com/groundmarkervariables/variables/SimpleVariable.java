@@ -6,13 +6,18 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.annotation.Nullable;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 import net.runelite.client.party.PartyMember;
 
 // A no-argument LabelVariable defined inline (see SimpleVariables). Plain is value's text, unavailable while null;
 // Rich is rich applied to Plain, or with icon(), "{name icon}" is the icon instead.
+@Accessors(fluent = true)
 public class SimpleVariable implements LabelVariable {
     private final String names;
+    @Getter
     private final Pattern pattern;
+    @Getter
     private final boolean numeric;
     private final Supplier<Object> value;
     private final UnaryOperator<String> rich;
@@ -20,6 +25,7 @@ public class SimpleVariable implements LabelVariable {
     private final Supplier<String> icon;
     // With icon, autocomplete's "icon" word; its pattern stays this one's.
     @Nullable
+    @Getter
     private final Args args;
 
     // names: a regex alternation, e.g. "autoRetal(?:iate)?" or "a|b". numeric: usable in MathVariable.
@@ -38,16 +44,6 @@ public class SimpleVariable implements LabelVariable {
         this.args = icon == null ? null : Args.of(names).flag("icon");
     }
 
-    public boolean numeric() {
-        return numeric;
-    }
-
-    @Nullable
-    @Override
-    public Args args() {
-        return args;
-    }
-
     // Adds "{name icon}", whose Rich Text is icon's. Before party().
     public SimpleVariable icon(Supplier<String> icon) {
         return new SimpleVariable(names, numeric, value, rich, icon);
@@ -61,11 +57,6 @@ public class SimpleVariable implements LabelVariable {
     // As party(member, row), with memberIcon as a member's "{name icon}".
     public SimpleVariable party(Function<PartyMember, Object> member, UnaryOperator<String> row, Function<PartyMember, String> memberIcon) {
         return new Party(this, member, row, memberIcon);
-    }
-
-    @Override
-    public Pattern pattern() {
-        return pattern;
     }
 
     @Override

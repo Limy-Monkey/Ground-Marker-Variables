@@ -10,7 +10,9 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.callback.ClientThread;
@@ -69,6 +71,7 @@ public class RuneProfileCollectionLog {
     }
 
     // A page's state: the last loaded page (kept while it's requested again), else an error, else still loading.
+    @Accessors(fluent = true)
     public static final class Entry {
         private final String written;
         private String query;
@@ -79,24 +82,16 @@ public class RuneProfileCollectionLog {
         private boolean missing;
         private long retryAt;
         @Nullable
+        @Getter
         private volatile Page page;
+        // RuneProfile's message for a page it couldn't load.
         @Nullable
+        @Getter
         private volatile String error;
 
         private Entry(String written) {
             this.written = written;
             this.query = written;
-        }
-
-        @Nullable
-        public Page page() {
-            return page;
-        }
-
-        // RuneProfile's message for a page it couldn't load.
-        @Nullable
-        public String error() {
-            return error;
         }
 
         // No answer in time: RuneProfile isn't running.

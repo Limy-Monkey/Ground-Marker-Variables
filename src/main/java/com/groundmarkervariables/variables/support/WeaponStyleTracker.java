@@ -14,7 +14,9 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.EnumID;
@@ -35,6 +37,7 @@ import net.runelite.client.events.RuneScapeProfileChanged;
 @Slf4j
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
+@Accessors(fluent = true)
 public class WeaponStyleTracker {
     private static final String NO_STYLE = "None";
     // Autocast spell index -> spell obj.
@@ -59,8 +62,12 @@ public class WeaponStyleTracker {
     private int trackedWeaponId = -1;
     private int trackedStyleIndex = -1;
     private int trackedAutocastSpell = -1;
+    // e.g. "Fire Surge" or "Fire Surge (def)". Null if not autocasting.
     @Nullable
+    @Getter
     private String lastAutocast;
+    // The last autocast spell's spellbook icon, or -1.
+    @Getter
     private int lastAutocastSprite = -1;
 
     public void startUp() {
@@ -127,17 +134,6 @@ public class WeaponStyleTracker {
     private String autocastName(boolean defensive) {
         String name = autocastSpell();
         return name == null ? null : defensive ? name + " (def)" : name;
-    }
-
-    // e.g. "Fire Surge" or "Fire Surge (def)". Null if not autocasting.
-    @Nullable
-    public String lastAutocast() {
-        return lastAutocast;
-    }
-
-    // The last autocast spell's spellbook icon, or -1.
-    public int lastAutocastSprite() {
-        return lastAutocastSprite;
     }
 
     @Nullable

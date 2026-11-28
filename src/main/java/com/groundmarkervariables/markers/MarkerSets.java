@@ -34,7 +34,9 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
@@ -46,6 +48,7 @@ import net.runelite.client.config.ConfigManager;
 @Slf4j
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
+@Accessors(fluent = true)
 public class MarkerSets implements TileSource {
     private static final String GROUP = GroundMarkerVariablesConfig.GROUP;
     private static final String PLUGIN_NAME = "Ground Marker Variables";
@@ -94,6 +97,7 @@ public class MarkerSets implements TileSource {
     private final ExternalMarkerManager externalMarkerManager;
     private final DeletedMarkers deletedMarkers;
 
+    @Getter
     private volatile List<MarkerSet> sets = List.of();
     private State state = new State();
     private volatile Map<Integer, List<SourceMarker>> byRegion = Map.of();
@@ -102,12 +106,16 @@ public class MarkerSets implements TileSource {
     private final AtomicBoolean checking = new AtomicBoolean();
     // Shown in the set list while checking.
     @Nullable
+    @Getter
     private volatile String status;
     // The last check failed.
+    @Getter
     private volatile boolean failed;
     // Run on the client thread after any change, e.g. to redraw the set list.
     @Nullable
     private volatile Runnable listener;
+    // The recycling bin, by set key: restored with restore(), and deleted permanently by removing from it.
+    @Getter
     private final RecyclingBin<String, Recycled> bin = new RecyclingBin<>();
 
     public void startUp() {
@@ -149,24 +157,11 @@ public class MarkerSets implements TileSource {
         rebuild();
     }
 
-    public List<MarkerSet> sets() {
-        return sets;
-    }
-
     // For Marker Sets: these, then other plugins' groups (see ExternalMarkerManager#sets).
     public List<MarkerSet> listed() {
         List<MarkerSet> listed = new ArrayList<>(sets);
         listed.addAll(externalMarkerManager.sets());
         return listed;
-    }
-
-    @Nullable
-    public String status() {
-        return status;
-    }
-
-    public boolean failed() {
-        return failed;
     }
 
     // Also for other plugins' groups changing.
@@ -551,11 +546,6 @@ public class MarkerSets implements TileSource {
         state.entries.remove(set.key());
         saveState();
         load();
-    }
-
-    // The recycling bin, by set key: restored with restore(), and deleted permanently by removing from it.
-    public RecyclingBin<String, Recycled> bin() {
-        return bin;
     }
 
     // A recycled set back as it was stored, switched on or off as it was.
