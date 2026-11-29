@@ -79,7 +79,6 @@ public class MarkerSetManager extends SearchableChatbox {
 
     private final MarkerSets markerSets;
     private final MarkerStorage markerStorage;
-    private final GroundMarkerVariablesSharingManager sharingManager;
     private final MarkerMinifier markerMinifier;
     private final Gists gists;
     private final LatestData latestData;
@@ -215,7 +214,7 @@ public class MarkerSetManager extends SearchableChatbox {
 
     // The recycling bin's :recycle: while it has sets (or is open), Browse, Import, and the failed update's mark left of it.
     @Override
-    protected void buildTopBar(Widget container, FontTypeFace font, int rightX) {
+    protected int buildTopBar(Widget container, FontTypeFace font, int rightX) {
         rightX = recycleBinButton(container, rightX, this::update);
         // Browse: every GMV partner's sets; your own author page (signed in); a partner's, a subscribed set's author's or anyone's
         // sets; sign in or out.
@@ -256,7 +255,9 @@ public class MarkerSetManager extends SearchableChatbox {
                 ICON_SIZE);
             iconPlacements.add(new SuggestionIconOverlay.Placement(container, area, Completion.Icon.emoji(SATELLITE_ANTENNA)));
             tips.add(new SuggestionIconOverlay.Tip(container, area, "Couldn't check GitHub for set updates"));
+            rightX += ICON_SIZE;
         }
+        return rightX;
     }
 
     // Each set in the chosen order, with its entries when expanded or searched for.

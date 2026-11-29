@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
+import java.util.function.IntBinaryOperator;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -58,6 +59,9 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     static final int TOP_BAR_GAP = 8;
     // The recycling bin's :recycle@white: (see recycleBinButton), and a deleted thing's crossed check box there.
     private static final String RECYCLE = "267b@ffffff";
+    // Before the search, clearing it; gray as the "type to search" prompt.
+    private static final String CLEAR = "274c@808080";
+    private static final int CLEAR_SIZE = 10;
     // Other tile forms: x,y,plane; WorldPoint(x=.., y=.., plane=..) or x:..,y:..; plane_regionX_regionY_x_y (::tele).
     private static final Pattern XYZ = Pattern.compile("(?<![\\w,@])@?\\(?(\\d{1,5})\\s*,\\s*(\\d{1,5})\\s*,\\s*([0-3])\\)?(?![\\w,])");
     private static final Pattern NAMED = Pattern.compile(
@@ -72,10 +76,9 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     private static final int SORT_ARROW_SIZE = 8;
     // A heading icon's size (see headingIcon).
     private static final int HEADING_ICON = 14;
-    // The title row (see addTitle): its font, color and width, a crumb's most before the last, and the black ">" between.
+    // The title row (see addTitle): its font and color, a crumb's most before the last, and the black ">" between.
     private static final int TITLE_FONT = FontID.QUILL_8;
     private static final int TITLE_COLOR = 0x800000;
-    private static final int TITLE_WIDTH = 260;
     private static final int CRUMB_WIDTH = 110;
     private static final String SEPARATOR = ">";
     private static final int SEPARATOR_FONT = FontID.BOLD_12;
@@ -95,6 +98,8 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     @Inject
     protected GroundMarkerVariablesPlugin plugin;
     @Inject
+    protected GroundMarkerVariablesSharingManager sharingManager;
+    @Inject
     private SuggestionIconOverlay iconOverlay;
     // This update's icons (the logo, check marks, ...) and tooltips, drawn by iconOverlay.
     protected final List<SuggestionIconOverlay.Placement> iconPlacements = new ArrayList<>();
@@ -103,6 +108,9 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     // Listing the recycling bin instead (see recycleBinButton).
     protected boolean recycleBin;
     protected volatile String query = "";
+    // The search's characters after its cursor, and the first shown (see addSearch).
+    private int back;
+    private int first;
     // The table column the rows are sorted by, and which way; clicking a heading changes them.
     protected int sortColumn;
     protected boolean descending;
@@ -134,8 +142,8 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     // What's in the recycling bin (0 for none, or none to show), for its title, icon and closing once empty.
     protected abstract int recycled();
 
-    // Buttons right to left from rightX, after "x" and "_".
-    protected abstract void buildTopBar(Widget container, FontTypeFace font, int rightX);
+    // Buttons right to left from rightX, after "x" and "_". Returns the x (from the right) left of the last, where the title ends.
+    protected abstract int buildTopBar(Widget container, FontTypeFace font, int rightX);
 
     protected abstract void buildRows(Widget container);
 
@@ -148,10 +156,9 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
         submenus.clear();
 
         widgets.logo(container, iconPlacements, this);
-        addTitle(container);
-
         FontTypeFace font = ChatboxWidgets.font(container, BUTTON_FONT);
-        buildTopBar(container, font, closeAndFontButtons(container, font, chatboxPanelManager, widgets, this::update));
+        addTitle(container, container.getWidth() - buildTopBar(container, font, closeAndFontButtons(container, font, chatboxPanelManager,
+            widgets, this::update)));
 
         ChatboxWidgets.separator(container, RESULTS_Y - 4);
         buildRows(container);
@@ -159,9 +166,8 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     }
 
     // The crumbs (see crumbs), those before the last cut to CRUMB_WIDTH and clickable ones highlighting while hovered, each
-    // followed by a black SEPARATOR in its own font; the search after the last.
-    private void addTitle(Widget container) {
-        String search = query.isEmpty() ? " <col=808080>type to search</col>" : ": <col=000000>" + Text.escapeJagex(query) + "</col>";
+    // followed by a black SEPARATOR in its own font; the search after the last, up to end.
+    private void addTitle(Widget container, int end) {
         List<Crumb> crumbs = !recycleBin ? crumbs() : List.of(new Crumb(title(), "Back", () -> {
             recycleBin = false;
             scrollOffset = 0;
@@ -173,8 +179,14 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
         for (int i = 0; i < crumbs.size(); i++) {
             Crumb crumb = crumbs.get(i);
             boolean last = i == crumbs.size() - 1;
-            String text = last ? crumb.text + search : ChatboxWidgets.fit(titleFont, crumb.text, CRUMB_WIDTH);
-            int width = last ? Math.max(0, ChatboxWidgets.LOGO_RIGHT + TITLE_WIDTH - x) : titleFont.getTextWidth(text);
+            String text = last ? crumb.text : ChatboxWidgets.fit(titleFont, crumb.text, CRUMB_WIDTH);
+            int width = last ? Math.max(0, end - x) : titleFont.getTextWidth(text);
+            if (last && query.isEmpty()) {
+                text += " <col=808080>type to search</col>";
+            } else if (last) {
+                text += ":";
+                addSearch(container, x + titleFont.getTextWidth(text) + 3, end);
+            }
             Widget widget = ChatboxWidgets.text(container, text, TITLE_FONT, TITLE_COLOR, x, 5, width, LINE_HEIGHT);
             if (crumb.open != null) {
                 addAction(widget, new ArrayList<>(), crumb.action, crumb.open);
@@ -186,6 +198,36 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
             }
             x += width + separatorWidth;
         }
+    }
+
+    // The CLEAR icon at x, clearing the search; then as much of the search as fits up to end in the rows' font, from first,
+    // which moves only to keep the cursor shown, with ".." at either end hiding more; and the cursor.
+    private void addSearch(Widget container, int x, int end) {
+        FontTypeFace font = ChatboxWidgets.font(container, widgets.fontId());
+        Rectangle area = new Rectangle(x, 5 + (LINE_HEIGHT - CLEAR_SIZE) / 2, CLEAR_SIZE, CLEAR_SIZE);
+        iconPlacements.add(new SuggestionIconOverlay.Placement(container, area, Completion.Icon.emoji(CLEAR)));
+        addAction(ChatboxWidgets.child(container, WidgetType.GRAPHIC, area.x, area.y, area.width, area.height), new ArrayList<>(),
+            "Clear search", () -> search(query -> ""));
+        x += CLEAR_SIZE + 3;
+        int dots = font.getTextWidth("..");
+        int room = end - x - 2 * dots;
+        int at = query.length() - back;
+        IntBinaryOperator width = (a, b) -> font.getTextWidth(Text.escapeJagex(query.substring(a, b)));
+        first = Math.min(first, at);
+        // Back while the rest still fits, e.g. after a delete.
+        while (first > 0 && width.applyAsInt(first - 1, query.length()) <= room) {
+            first--;
+        }
+        while (first < at && width.applyAsInt(first, at) > room) {
+            first++;
+        }
+        int last = at;
+        while (last < query.length() && width.applyAsInt(first, last + 1) <= room) {
+            last++;
+        }
+        ChatboxWidgets.text(container, (first > 0 ? ".." : "") + Text.escapeJagex(query.substring(first, last)) + (last < query.length() ? ".." : ""),
+            widgets.fontId(), 0x000000, x, 5, Math.max(0, end - x), LINE_HEIGHT);
+        ChatboxWidgets.rect(container, 0x000000, x + (first > 0 ? dots : 0) + width.applyAsInt(first, at), 7, 1, LINE_HEIGHT - 4);
     }
 
     @Override
@@ -207,8 +249,45 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
             }
         } else if (ev.getKeyCode() == KeyEvent.VK_BACK_SPACE && !query.isEmpty()) {
             ev.consume();
-            search(query -> query.isEmpty() ? query : query.substring(0, query.length() - 1));
+            type(1, "");
+        } else if (ev.getKeyCode() == KeyEvent.VK_DELETE && back > 0) {
+            ev.consume();
+            back--;
+            type(1, "");
+        } else if (ev.getKeyCode() >= KeyEvent.VK_END && ev.getKeyCode() <= KeyEvent.VK_RIGHT && ev.getKeyCode() != KeyEvent.VK_UP) {
+            ev.consume();
+            int code = ev.getKeyCode();
+            // Left (VK_UP - 1) one more after it, right (VK_UP + 1) one fewer.
+            back = code == KeyEvent.VK_HOME ? query.length() : code == KeyEvent.VK_END ? 0
+                : Math.max(0, Math.min(query.length(), back + KeyEvent.VK_UP - code));
+            clientThread.invoke(this::update);
+        } else if (ev.isControlDown() && ev.getKeyCode() == KeyEvent.VK_V) {
+            ev.consume();
+            paste();
         }
+    }
+
+    // Ctrl+V: one copied marker's tile becomes the search; more, or a marker set, go through the import, then back here; anything
+    // else is added as text, on one line.
+    private void paste() {
+        String text = sharingManager.clipboardText();
+        boolean set = sharingManager.isSet(text);
+        List<GroundMarkerPointData> markers = set ? List.of() : sharingManager.clipboardMarkers();
+        if (markers.size() == 1) {
+            search(query -> tileSearch(markers.get(0).worldPoint()));
+        } else if (set || !markers.isEmpty()) {
+            clientThread.invoke(() -> sharingManager.importClipboard(this::reopen));
+        } else {
+            type(0, text.replaceAll("\\s+", " "));
+        }
+    }
+
+    // text in place of the remove characters before the cursor.
+    private void type(int remove, String text) {
+        search(query -> {
+            int at = query.length() - back;
+            return query.substring(0, Math.max(0, at - remove)) + text + query.substring(at);
+        });
     }
 
     @Override
@@ -216,7 +295,7 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
         char c = ev.getKeyChar();
         if (chatboxPanelManager.shouldTakeInput() && !Character.isISOControl(c) && !ev.isControlDown() && !ev.isAltDown()) {
             ev.consume();
-            search(query -> query + c);
+            type(0, String.valueOf(c));
         }
     }
 
@@ -281,6 +360,7 @@ public abstract class SearchableChatbox extends ChatboxInput implements KeyListe
     protected void search(UnaryOperator<String> change) {
         clientThread.invoke(() -> {
             query = change.apply(query);
+            back = Math.min(back, query.length());
             scrollOffset = 0;
             update();
         });

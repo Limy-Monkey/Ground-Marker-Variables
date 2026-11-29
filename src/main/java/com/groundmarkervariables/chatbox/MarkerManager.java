@@ -87,7 +87,6 @@ public class MarkerManager extends SearchableChatbox {
 
     private final MarkerStorage markerStorage;
     private final DeletedMarkers deletedMarkers;
-    private final GroundMarkerVariablesSharingManager sharingManager;
     private final MarkerMinifier markerMinifier;
     private final MarkerSets markerSets;
     private final Provider<MarkerSetManager> markerSetManagerProvider;
@@ -302,10 +301,10 @@ public class MarkerManager extends SearchableChatbox {
     // Right to left after x and _: :recycle:, Del, Copy, Set, { }, All (while filtered), (selected count). The bin shows
     // none; a set just :recycle: (its deleted tiles) and { } (its rows copy and delete).
     @Override
-    protected void buildTopBar(Widget container, FontTypeFace font, int rightX) {
+    protected int buildTopBar(Widget container, FontTypeFace font, int rightX) {
         rightX = recycleBinButton(container, rightX, this::reopen);
         if (recycleBin) {
-            return;
+            return rightX;
         }
 
         List<Entry> visible = viewRows();
@@ -356,8 +355,9 @@ public class MarkerManager extends SearchableChatbox {
         }
 
         if (count > 0) {
-            button(container, font, "(" + count + ")", "Deselect all", selectedTarget, true, rightX, this::deselectAll);
+            rightX = nextX(button(container, font, "(" + count + ")", "Deselect all", selectedTarget, true, rightX, this::deselectAll));
         }
+        return rightX;
     }
 
     @Override
@@ -368,7 +368,10 @@ public class MarkerManager extends SearchableChatbox {
         }
         updatePins();
         List<Entry> rows = visibleEntries();
-        if (rows.isEmpty()) {
+        // Only in the saved markers' own view: each searched tile with no saved marker, as a New Marker row.
+        List<WorldPoint> unmarked = set != null || recycleBin || variablesOnly ? List.of()
+            : searchedTiles().stream().filter(tile -> markerStorage.findStoredPoint(tile) == null).collect(Collectors.toList());
+        if (rows.isEmpty() && unmarked.isEmpty()) {
             String none = !query.isEmpty() ? "No ground markers match \"" + Text.escapeJagex(query) + "\"."
                 : variablesOnly ? "No ground markers have variables." : set != null ? "This marker set has no tiles." : "You have no saved ground markers.";
             addText(container, none, widgets.fontId(), 0x000000, 6, RESULTS_Y);
@@ -379,7 +382,7 @@ public class MarkerManager extends SearchableChatbox {
         boolean sections = rows.stream().anyMatch(row -> row.inSet != set);
         rows.sort(Comparator.comparingInt((Entry e) -> loadedSets.indexOf(e.inSet))
             .thenComparingInt(e -> e.inSet == null ? 0 : e.inSet.entries.indexOf(e.setEntry)).thenComparing(order()));
-        List<Object> lines = new ArrayList<>();
+        List<Object> lines = new ArrayList<>(unmarked);
         // The last section's loadedSets index (-1 for saved markers').
         int section = -2;
         MarkerSet.Entry titled = null;
@@ -398,6 +401,8 @@ public class MarkerManager extends SearchableChatbox {
         table(container, true, lines.size(), (i, y) -> {
             if (lines.get(i) instanceof Entry) {
                 addEntry(container, (Entry) lines.get(i), y);
+            } else if (lines.get(i) instanceof WorldPoint) {
+                addNewMarker(container, (WorldPoint) lines.get(i), y);
             } else {
                 addGroup(container, (Group) lines.get(i), "", y);
             }
@@ -410,6 +415,19 @@ public class MarkerManager extends SearchableChatbox {
             return true;
         });
         infoToggle(container);
+    }
+
+    // Marks tile in the default color, unlabeled; the search still finds it, so its row replaces this one.
+    private void addNewMarker(Widget container, WorldPoint tile, int y) {
+        int width = columnX(showInfo ? LABEL + 1 : HEADINGS.length) - 6;
+        Widget text = ChatboxWidgets.text(container, "New Marker at " + tileSearch(tile), widgets.fontId(), ACTIVE_COLOR, 6, y, width, ROW_HEIGHT);
+        addAction(text, new ArrayList<>(), "New Marker", () -> {
+            markerStorage.addPoints(List.of(new GroundMarkerPointData(tile.getRegionID(), tile.getRegionX(), tile.getRegionY(), tile.getPlane(),
+                config.markerColor(), null)));
+            plugin.loadPoints();
+            reopen();
+        });
+        ChatboxWidgets.hover(text, ACTIVE_COLOR);
     }
 
     // A title row: a section (a set's, else saved markers'), or with entry, a set entry's.

@@ -164,13 +164,30 @@ public class GroundMarkerVariablesSharingManager {
 
     // The ground markers copied in the clipboard, or a copied marker set's tiles, quietly: empty if none, unreadable or damaged.
     public List<GroundMarkerPointData> clipboardMarkers() {
+        String text = clipboardText();
         try {
-            String text = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-            MarkerSet set = Strings.isNullOrEmpty(text) ? null : markerSets.parse(text);
-            return set != null ? set.tiles()
-                : Strings.isNullOrEmpty(text) ? List.of() : markerMinifier.parse(text);
+            MarkerSet set = text.isEmpty() ? null : markerSets.parse(text);
+            return set != null ? set.tiles() : text.isEmpty() ? List.of() : markerMinifier.parse(text);
         } catch (Exception e) {
             return List.of();
+        }
+    }
+
+    // The clipboard's text, quietly: empty if none or unreadable.
+    public String clipboardText() {
+        try {
+            return Strings.nullToEmpty((String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor));
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    // Whether text is a copied marker set, or a link to one (see parseClipboard).
+    public boolean isSet(String text) {
+        try {
+            return Gists.linkId(text) != null || markerSets.parse(text) != null;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
