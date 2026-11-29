@@ -10,6 +10,7 @@ import com.groundmarkervariables.markers.MarkerSet;
 import com.groundmarkervariables.markers.MarkerSets;
 import com.groundmarkervariables.markers.TileFacts;
 import com.groundmarkervariables.markers.minify.MarkerMinifier;
+import com.groundmarkervariables.variables.support.IconNames;
 import com.groundmarkervariables.variables.support.RegionNames;
 import java.awt.Color;
 import java.awt.Rectangle;
@@ -89,6 +90,7 @@ public class MarkerManager extends SearchableChatbox {
     private final DeletedMarkers deletedMarkers;
     private final MarkerMinifier markerMinifier;
     private final MarkerSets markerSets;
+    private final IconNames iconNames;
     private final Provider<MarkerSetManager> markerSetManagerProvider;
     // Pinned while this is open: the selected rows' markers and the last row Show on map moved to.
     private final WorldMapPins mapPins;
@@ -213,7 +215,8 @@ public class MarkerManager extends SearchableChatbox {
     private void addPoint(Map<String, Entry> byKey, GroundMarkerPointData point, String row, @Nullable MarkerSet inSet,
         @Nullable MarkerSet.Entry setEntry) {
         String area = areaOf(point.worldPoint());
-        String label = point.getLabel() == null ? "" : point.getLabel();
+        // Icon IDs as names, as the editor shows them.
+        String label = point.getLabel() == null ? "" : iconNames.collapse(point.getLabel());
         String own = ownRowTiles.contains(point.worldPoint()) ? "\0" + point.worldPoint() : "";
         byKey.computeIfAbsent(row + '\0' + area + '\0' + label + '\0' + point.getColor() + infoKey(point) + own,
             key -> new Entry(inSet, setEntry, area, areaName(point.worldPoint()) != null, point.getRegionId(), label, point.getColor(),
