@@ -39,8 +39,9 @@ public class MetronomeLabelVariable implements LabelVariable {
     // The map clock tick counting starts from: 0 until reset, the same for everyone.
     private volatile int resetTick;
 
+    // Counting from the next tick: this one shows the final value, then 1. With "Reset on Tick 1", from this one.
     public void reset() {
-        resetTick = client.getVarpValue(VarPlayerID.MAP_CLOCK);
+        resetTick = client.getVarpValue(VarPlayerID.MAP_CLOCK) + (config.resetOnTickOne() ? 0 : 1);
     }
 
     // Ours, published to the party.

@@ -310,6 +310,7 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
         overlayManager.add(labelOverlay);
         overlayManager.add(minimapOverlay);
         overlayManager.add(suggestionIconOverlay);
+        metronomeResetHotkeyListener.onReset(() -> clientThread.invoke(this::refreshNearbyMarkers));
         keyManager.registerKeyListener(metronomeResetHotkeyListener);
         partyDataSharing.startUp(this);
         recentLootTracker.startUp();

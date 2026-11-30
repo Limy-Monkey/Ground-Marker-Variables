@@ -116,6 +116,17 @@ public interface GroundMarkerVariablesConfig extends Config {
 
     @ConfigItem(
             position = 2,
+            keyName = "resetOnTickOne",
+            name = "Reset on Tick 1",
+            description = "Reset metronome shows 1 straight away, instead of the final value until the next tick.",
+            section = metronomeSection
+    )
+    default boolean resetOnTickOne() {
+        return false;
+    }
+
+    @ConfigItem(
+            position = 3,
             keyName = "countDown",
             name = "Count Down",
             description = "Count {metronome} down from N to 1 instead of up from 1 to N.",
@@ -126,7 +137,7 @@ public interface GroundMarkerVariablesConfig extends Config {
     }
 
     @ConfigItem(
-            position = 3,
+            position = 4,
             keyName = "highlightFinalTick",
             name = "Highlight Final Tick",
             description = "Color {metronome} on its final tick before it repeats.",
@@ -137,7 +148,7 @@ public interface GroundMarkerVariablesConfig extends Config {
     }
 
     @ConfigItem(
-            position = 4,
+            position = 5,
             keyName = "finalTickColor",
             name = "Final Tick Color",
             description = "Color to use on {metronome}'s final tick when Highlight Final Tick is on.",
