@@ -5,11 +5,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.groundmarkervariables.chatbox.ChatboxWidgets;
 import com.groundmarkervariables.variables.label.SpellVariables;
-import java.io.InputStreamReader;
-import java.io.Reader;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,12 +15,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
-import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -30,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.EnumID;
+import net.runelite.api.IndexDataBase;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
@@ -41,8 +43,9 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.util.Text;
 
 // <npc=Name[,head]> / <item=Name[@N%]> / <sprite=Name[@N%]>: names typed in a label, turned into the overlay's ID
-// tags when the label is saved. A name matches any case. NPCs and items: nearby NPCs and held items win, then the
-// lowest ID. Sprites: "Name (Category)", from the game's prayers, skills, spells and bosses, then sprite-names.json.
+// tags when the label is saved. A name matches any case, and apostrophes are ignored. NPCs and items: nearby NPCs and
+// held items win, then the lowest ID. Sprites: "Name (Category)", from the game's prayers, skills, spells and bosses,
+// then sprite-names.json. No names are kept: each search reads them again (see matches() and scan()).
 @Slf4j
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
@@ -70,74 +73,63 @@ public class IconNames {
     // Config archive groups holding every NPC / item definition.
     private static final int NPC_GROUP = 9;
     private static final int ITEM_GROUP = 10;
-    // Definitions read per client tick by a background build (see loaded()).
-    private static final int BUILD_SLICE = 2000;
+    // known's while a name is being looked up, and when no definition has it.
+    private static final int LOOKING = -2;
+    private static final int NONE = -1;
 
-    // A prayer object's (see buildSprites()) name, prayer-book icon, and the prayer it leads to (e.g. Eagle Eye to Deadeye).
+    // A prayer object's (see sprites()) name, prayer-book icon, and the prayer it leads to (e.g. Eagle Eye to Deadeye).
     private static final int PRAYER_NAME = 1752;
     private static final int PRAYER_ICON = 1757;
     private static final int PRAYER_NEXT = 1760;
 
-    private static final class Index {
-        // Display names, shortest first.
-        final List<String> names;
-        // Lowercase name -> ID.
-        final Map<String, Integer> ids;
-        // NPCs: lowercase names whose ID has a chathead model, for <npc=Name,head>.
-        final Set<String> heads;
-
-        Index(Map<String, String> names, Map<String, Integer> ids, Set<String> heads) {
-            List<String> sorted = new ArrayList<>(names.values());
-            sorted.sort(Comparator.comparingInt(String::length).thenComparing(String.CASE_INSENSITIVE_ORDER));
-            this.names = Collections.unmodifiableList(sorted);
-            this.ids = Collections.unmodifiableMap(ids);
-            this.heads = Collections.unmodifiableSet(heads);
-        }
+    // head: an NPC's chathead; an item's Grand Exchange tradeability.
+    interface Visit {
+        void accept(int id, String name, boolean head);
     }
 
     private final Client client;
     private final ClientThread clientThread;
     private final SpellVariables spellVariables;
+    private final ScheduledExecutorService executor;
 
-    // Built on the client thread on first use; read from the editor's key thread too.
-    private final Map<Kind, Index> indexes = new ConcurrentHashMap<>();
-    // Kinds being built in the background, and what to run once one is done (see whenLoaded()).
-    private final Set<Kind> building = ConcurrentHashMap.newKeySet();
-    private final Set<Runnable> onLoaded = ConcurrentHashMap.newKeySet();
-    // Lowercase names of nearby NPCs / held items, ranked first by complete().
+    // The latest item / NPC search read in the background (see matches()): what it's for (kind and loose text) and its
+    // names; the one wanted next, while one waits to be read; and the editor's redraw.
+    private volatile Map.Entry<Kind, String> lastFor;
+    private volatile Map<String, Integer> last = Map.of();
+    private volatile Map.Entry<Kind, String> wanted;
+    private final AtomicBoolean waiting = new AtomicBoolean();
+    private volatile Runnable searched = () -> {};
+    // By kind and loose() name ("ITEM:abyssal whip"), for the session: names' IDs looked up in the background (see id()),
+    // LOOKING until done, NONE if no definition has the name.
+    private final Map<String, Integer> known = new ConcurrentHashMap<>();
+    // loose() names of nearby NPCs / held items, ranked first by matches().
     private volatile Set<String> nearbyNpcs = Set.of();
     private volatile Set<String> heldItems = Set.of();
-    // See itemNamed(). Built on first use once the item names have loaded.
-    private volatile Map<String, String> looseItemNames;
     // See bossSprite(). Client thread only.
     private Map<String, Integer> bossSprites;
-    // Sprite ID -> name, for collapse(). Client thread only.
-    private Map<Integer, String> spriteNames;
-    // sprite-names.json: the bundled copy until updateSprites() replaces it.
-    private volatile JsonObject spriteJson = bundledSprites();
+    // sprite-names.json's text, parsed each time it's read (see jsonSprites()): the bundled copy until updateSprites()
+    // replaces it.
+    private volatile String spriteText = bundledSprites();
 
-    // A newer sprite-names.json (see LatestData). The sprites are rebuilt on next use.
+    // A newer sprite-names.json (see LatestData), if it parses.
     public void updateSprites(String json) {
-        spriteJson = new JsonParser().parse(json).getAsJsonObject();
-        clientThread.invoke(() -> {
-            indexes.remove(Kind.SPRITE);
-            spriteNames = null;
-        });
+        new JsonParser().parse(json).getAsJsonObject();
+        spriteText = json;
     }
 
     // Searches listed first after a bare "<sprite=", each with its sprite: every sprite name ends in its "(Category)".
     public Map<String, Integer> spriteCategories() {
-        return jsonSprites(spriteJson, "categories");
+        return jsonSprites("categories");
     }
 
-    // Client thread. Takes note of nearby NPCs and held items for complete().
+    // Client thread. Takes note of nearby NPCs and held items for matches().
     public void refreshNearby() {
         Set<String> npcNames = new HashSet<>();
         for (NPC npc : client.getTopLevelWorldView().npcs()) {
             NPCComposition shown = npc.getTransformedComposition();
             String name = shown == null ? null : clean(shown.getName());
             if (name != null) {
-                npcNames.add(name.toLowerCase(Locale.ROOT));
+                npcNames.add(loose(name));
             }
         }
 
@@ -145,7 +137,7 @@ public class IconNames {
         for (Item item : heldItems()) {
             String name = itemName(item.getId());
             if (name != null) {
-                itemNames.add(name.toLowerCase(Locale.ROOT));
+                itemNames.add(loose(name));
             }
         }
 
@@ -153,65 +145,38 @@ public class IconNames {
         heldItems = itemNames;
     }
 
-    // The best name starting with partial (any case): an exact match, then nearby NPCs / held items, then the
-    // shortest. Null if none, or while the names are still loading.
-    @Nullable
-    public String complete(Kind kind, String partial) {
-        Index index = index(kind);
-        if (index == null || partial.isEmpty()) {
-            return null;
-        }
-
-        String lower = partial.toLowerCase(Locale.ROOT);
-        Set<String> preferred = kind == Kind.NPC ? nearbyNpcs : kind == Kind.ITEM ? heldItems : Set.of();
-        String shortest = null;
-        String nearby = null;
-        // Shortest first, so an exact match comes before any longer name.
-        for (String name : index.names) {
-            String key = name.toLowerCase(Locale.ROOT);
-            if (!key.startsWith(lower)) {
-                continue;
-            }
-            if (key.equals(lower)) {
-                return name;
-            }
-            if (nearby == null && preferred.contains(key)) {
-                nearby = name;
-            }
-            if (shortest == null) {
-                shortest = name;
-            }
-        }
-        return nearby != null ? nearby : shortest;
-    }
-
-    // The item named name, ignoring case and apostrophes ("Alchemists amulet" -> "Alchemist's amulet"); the shortest
-    // if several. Null if none, or while the names are still loading.
-    @Nullable
-    public String itemNamed(String name) {
-        Map<String, String> byLoose = looseItemNames;
-        if (byLoose == null) {
-            Index index = index(Kind.ITEM);
-            if (index == null) {
-                return null;
-            }
-            byLoose = new HashMap<>();
-            for (String item : index.names) {
-                byLoose.putIfAbsent(loose(item), item);
-            }
-            looseItemNames = byLoose;
-        }
-        return byLoose.get(loose(name));
-    }
-
-    private static String loose(String name) {
+    // Any case, trimmed, without apostrophes: how names are matched.
+    public static String loose(String name) {
         return name.trim().toLowerCase(Locale.ROOT).replace("'", "");
     }
 
-    // Whether the NPC named name (any case) has a chathead; false while the names are still loading.
+    // Whether the NPC named name has a chathead. Reads every definition (see id()).
     public boolean hasHead(String name) {
-        Index index = loaded(Kind.NPC);
-        return index != null && index.heads.contains(name.trim().toLowerCase(Locale.ROOT));
+        Integer id = id(Kind.NPC, name);
+        return id != null && hasHead(id);
+    }
+
+    // Whether NPC id has a chathead model, from its definition in the cache (any thread).
+    public boolean hasHead(int id) {
+        byte[] data = client.getIndexConfig().loadData(NPC_GROUP, id);
+        boolean[] head = new boolean[1];
+        if (data != null) {
+            CacheNames.read(true, id, data, (npc, name, has) -> head[0] = has);
+        }
+        return head[0];
+    }
+
+    // Client thread. The worn or inventory item named name (any case, ignoring apostrophes), or null: for labels drawn
+    // each tick, which mustn't read every definition.
+    @Nullable
+    public Integer held(String name) {
+        for (Item item : heldItems()) {
+            String held = itemName(item.getId());
+            if (held != null && loose(held).equals(loose(name))) {
+                return item.getId();
+            }
+        }
+        return null;
     }
 
     // Client thread. A boss's hiscores icon by the names {kc} uses, which differ from the hiscores table's ("Gauntlet"
@@ -249,42 +214,108 @@ public class IconNames {
         return key.replace(":", "").replaceAll("\\s+chests?(\\s+opened)?$", "").replaceAll("\\s+", " ").trim();
     }
 
-    // Every name starting with partial (any case; all of them if it's empty), in complete()'s order: an exact match,
-    // then nearby NPCs / held items, then the rest shortest first; then names only containing it, shortest first. Empty
-    // if none, or while the names are still loading.
-    public List<String> matches(Kind kind, String partial) {
-        Index index = loaded(kind);
-        if (index == null) {
-            return List.of();
+    // Every name starting with partial (all of them if it's empty): an exact match, then nearby NPCs / held items, then the
+    // rest shortest first; then names only containing it, shortest first. Each with its ID (see search()). On the client
+    // thread, an item / NPC search isn't read there: the latest one for kind is given (whoever asked filters it again),
+    // and a new one, if partial changed, is read in the background, then the editor redraws (see onSearched()). Elsewhere,
+    // and for sprites, read now (sprites only on the client thread).
+    public Map<String, Integer> matches(Kind kind, String partial) {
+        if (kind == Kind.SPRITE || !client.isClientThread()) {
+            return search(kind, partial);
         }
+        Map.Entry<Kind, String> asked = Map.entry(kind, loose(partial));
+        Map.Entry<Kind, String> read = lastFor;
+        if (!asked.equals(read)) {
+            wanted = asked;
+            if (waiting.compareAndSet(false, true)) {
+                executor.execute(this::searchWanted);
+            }
+        }
+        return read != null && read.getKey() == kind ? last : Map.of();
+    }
 
-        String lower = partial.toLowerCase(Locale.ROOT);
+    // The editor closed: its latest search's names freed.
+    public void forget() {
+        lastFor = null;
+        last = Map.of();
+    }
+
+    // The editor's redraw, once a search read in the background is ready (see matches()).
+    public void onSearched(Runnable redraw) {
+        searched = redraw;
+    }
+
+    // The latest search matches() wanted, read off the client thread.
+    private void searchWanted() {
+        waiting.set(false);
+        Map.Entry<Kind, String> asked = wanted;
+        last = search(asked.getKey(), asked.getValue());
+        lastFor = asked;
+        clientThread.invoke(searched);
+    }
+
+    // As matches(), every definition read now; sprites only on the client thread, elsewhere none.
+    private Map<String, Integer> search(Kind kind, String partial) {
+        if (kind == Kind.SPRITE && !client.isClientThread()) {
+            return Map.of();
+        }
+        String lower = loose(partial);
+        Map<String, String> names = new HashMap<>();
+        Map<String, Integer> ids = new HashMap<>();
+        // Per name, the lowest ID, a GE-tradeable item's first (not e.g. a beta copy); a sprite's, the first.
+        Set<String> tradeable = new HashSet<>();
+        scan(kind, (id, name, head) -> {
+            String key = loose(name);
+            Integer kept = ids.get(key);
+            boolean ge = kind == Kind.ITEM && head;
+            if ((key.startsWith(lower) || ChatboxWidgets.hasWords(key, lower))
+                && (kept == null || kind != Kind.SPRITE && (ge != tradeable.contains(key) ? ge : id < kept))) {
+                names.putIfAbsent(key, name);
+                ids.put(key, id);
+                if (ge) {
+                    tradeable.add(key);
+                }
+            }
+        });
+
         Set<String> preferred = kind == Kind.NPC ? nearbyNpcs : kind == Kind.ITEM ? heldItems : Set.of();
         List<String> exact = new ArrayList<>();
         List<String> nearby = new ArrayList<>();
         List<String> rest = new ArrayList<>();
         List<String> contained = new ArrayList<>();
-        for (String name : index.names) {
-            String key = name.toLowerCase(Locale.ROOT);
-            if (!key.startsWith(lower)) {
-                if (ChatboxWidgets.hasWords(key, lower)) {
-                    contained.add(name);
-                }
-                continue;
+        names.values().stream().sorted(Comparator.comparingInt(String::length).thenComparing(String.CASE_INSENSITIVE_ORDER)).forEach(name -> {
+            String key = loose(name);
+            (key.equals(lower) ? exact : !key.startsWith(lower) ? contained : preferred.contains(key) ? nearby : rest).add(name);
+        });
+        Map<String, Integer> ranked = new LinkedHashMap<>();
+        for (List<String> part : List.of(exact, nearby, rest, contained)) {
+            part.forEach(name -> ranked.put(name, ids.get(loose(name))));
+        }
+        return ranked;
+    }
+
+    // Every named NPC / item / sprite, read now; for an NPC, whether it has a chathead model. Items and NPCs from the cache's
+    // raw definitions (see CacheNames), on any thread; sprites on the client thread.
+    private void scan(Kind kind, Visit visit) {
+        if (kind == Kind.SPRITE) {
+            sprites(visit);
+            return;
+        }
+        IndexDataBase config = client.getIndexConfig();
+        int group = kind == Kind.NPC ? NPC_GROUP : ITEM_GROUP;
+        int[] ids = config.getFileIds(group);
+        Visit cleaned = (id, name, head) -> {
+            String clean = clean(name);
+            if (clean != null) {
+                visit.accept(id, clean, head);
             }
-            if (key.equals(lower)) {
-                exact.add(name);
-            } else if (preferred.contains(key)) {
-                nearby.add(name);
-            } else {
-                rest.add(name);
+        };
+        for (int id : ids == null ? new int[0] : ids) {
+            byte[] data = config.loadData(group, id);
+            if (data != null) {
+                CacheNames.read(kind == Kind.NPC, id, data, cleaned);
             }
         }
-        List<String> ranked = new ArrayList<>(exact);
-        ranked.addAll(nearby);
-        ranked.addAll(rest);
-        ranked.addAll(contained);
-        return ranked;
     }
 
     // Client thread. expand() reversed, for showing a label in the editor: "<item=4151@50%>" -> "<item=Abyssal whip@50%>".
@@ -308,27 +339,19 @@ public class IconNames {
         return label;
     }
 
-    // Client thread. An NPC's, item's or sprite's name by ID, or null.
+    // Client thread. An NPC's, item's or sprite's name by ID (a sprite's shortest), or null.
     @Nullable
     private String name(Kind kind, int id) {
-        if (kind == Kind.NPC) {
-            return npcName(id);
+        if (kind != Kind.SPRITE) {
+            return kind == Kind.NPC ? npcName(id) : itemName(id);
         }
-        if (kind == Kind.ITEM) {
-            return itemName(id);
-        }
-        if (spriteNames == null) {
-            Index index = index(Kind.SPRITE);
-            if (index == null) {
-                return null;
+        String[] shortest = new String[1];
+        sprites((sprite, name, head) -> {
+            if (sprite == id && (shortest[0] == null || name.length() < shortest[0].length())) {
+                shortest[0] = name;
             }
-            // Shortest name first, so it's the one kept.
-            spriteNames = new HashMap<>();
-            for (String name : index.names) {
-                spriteNames.putIfAbsent(index.ids.get(name.toLowerCase(Locale.ROOT)), name);
-            }
-        }
-        return spriteNames.get(id);
+        });
+        return shortest[0];
     }
 
     // Client thread. "<npc=Verzik Vitur>" -> "<npc=8369>", "<item=Abyssal whip@50%>" -> "<item=4151@50%>",
@@ -357,6 +380,8 @@ public class IconNames {
         return sb.toString();
     }
 
+    // Client thread. name's ID: a nearby NPC's / held item's, else known's; one not known yet is looked up in the background
+    // (see ready()), null until then. A sprite's is read now.
     @Nullable
     public Integer id(Kind kind, String name) {
         if (kind == Kind.NPC) {
@@ -366,16 +391,45 @@ public class IconNames {
                     return shown.getId();
                 }
             }
-        } else if (kind == Kind.ITEM) {
-            for (Item item : heldItems()) {
-                if (name.equalsIgnoreCase(itemName(item.getId()))) {
-                    return item.getId();
-                }
-            }
         }
+        Integer held = kind == Kind.ITEM ? held(name) : null;
+        if (held != null || kind == Kind.SPRITE) {
+            return held != null ? held : exact(kind, name);
+        }
+        String key = kind + ":" + loose(name);
+        if (known.putIfAbsent(key, LOOKING) == null) {
+            executor.execute(() -> known.put(key, Objects.requireNonNullElse(exact(kind, name), NONE)));
+        }
+        int id = known.get(key);
+        return id < 0 ? null : id;
+    }
 
-        Index index = index(kind);
-        return index == null ? null : index.ids.get(name.toLowerCase(Locale.ROOT));
+    // Whether none of label's <npc=Name> / <item=Name> are still being looked up (see id()).
+    public boolean ready(String label) {
+        return tags(label).noneMatch(key -> known.get(key) == LOOKING);
+    }
+
+    // Off the client thread: each of label's <npc=Name> / <item=Name> looked up (see known), then then; so expand(), on the
+    // client thread, needn't wait for any (e.g. saving).
+    public void whenKnown(String label, Runnable then) {
+        executor.execute(() -> {
+            tags(label).forEach(key -> known.put(key, Objects.requireNonNullElse(exact(Kind.valueOf(key.split(":", 2)[0]),
+                key.split(":", 2)[1]), NONE)));
+            then.run();
+        });
+    }
+
+    // label's <npc=Name> / <item=Name>, as known's keys.
+    private Stream<String> tags(@Nullable String label) {
+        return Stream.of(Kind.NPC, Kind.ITEM).flatMap(kind -> kind.pattern.matcher(label == null ? "" : label).results()
+            .map(tag -> kind + ":" + loose(tag.group(1))));
+    }
+
+    // name's exact match (any case, ignoring apostrophes) among every definition, read now; any thread but a sprite's.
+    @Nullable
+    private Integer exact(Kind kind, String name) {
+        Map.Entry<String, Integer> first = search(kind, name).entrySet().stream().findFirst().orElse(null);
+        return first != null && loose(first.getKey()).equals(loose(name)) ? first.getValue() : null;
     }
 
     private List<Item> heldItems() {
@@ -393,107 +447,9 @@ public class IconNames {
         return held;
     }
 
-    // On the client thread, built now if not yet (saving and drawing labels need it); elsewhere as loaded().
-    @Nullable
-    private Index index(Kind kind) {
-        Index index = loaded(kind);
-        if (index == null && client.isClientThread()) {
-            new Build(kind).step(Integer.MAX_VALUE);
-            index = indexes.get(kind);
-        }
-        return index;
-    }
-
-    // Never blocks: the index if built, else null, building it in the background (a slice per client tick).
-    @Nullable
-    private Index loaded(Kind kind) {
-        Index index = indexes.get(kind);
-        if (index == null && building.add(kind)) {
-            clientThread.invoke(new Build(kind));
-        }
-        return index;
-    }
-
-    // Whether kind's names have loaded; if not, they start loading in the background.
-    public boolean ready(Kind kind) {
-        return loaded(kind) != null;
-    }
-
-    // If names are loading in the background, runs run once, on the client thread, the tick after the next is done.
-    public void whenLoaded(Runnable run) {
-        if (!building.isEmpty()) {
-            onLoaded.add(run);
-        }
-    }
-
-    // A kind's index, built in slices on the client thread: in the background, one per tick until done. Every named
-    // NPC / item, keeping the lowest ID per name; or the sprites, at once.
-    @RequiredArgsConstructor
-    private final class Build implements BooleanSupplier {
-        private final Kind kind;
-        private final Map<String, String> names = new HashMap<>();
-        private final Map<String, Integer> ids = new HashMap<>();
-        private final Set<String> heads = new HashSet<>();
-        private int[] fileIds;
-        private int next;
-
-        @Override
-        public boolean getAsBoolean() {
-            return indexes.containsKey(kind) ? done() : step(BUILD_SLICE);
-        }
-
-        // Up to slice more definitions; true once the index is stored.
-        private boolean step(int slice) {
-            if (kind == Kind.SPRITE) {
-                buildSprites(names, ids);
-            } else {
-                if (fileIds == null) {
-                    int[] all = client.getIndexConfig().getFileIds(kind == Kind.NPC ? NPC_GROUP : ITEM_GROUP);
-                    fileIds = all == null ? new int[0] : all;
-                }
-                for (int end = (int) Math.min(fileIds.length, (long) next + slice); next < end; next++) {
-                    add(fileIds[next]);
-                }
-                if (next < fileIds.length) {
-                    return false;
-                }
-            }
-            indexes.put(kind, new Index(names, ids, heads));
-            return done();
-        }
-
-        // An NPC's head counts if the ID kept for its name has one.
-        private void add(int id) {
-            NPCComposition npc = kind == Kind.NPC ? client.getNpcDefinition(id) : null;
-            String name = npc == null ? (kind == Kind.NPC ? null : itemName(id)) : npc.getModels() == null ? null : clean(npc.getName());
-            if (name == null) {
-                return;
-            }
-            String key = name.toLowerCase(Locale.ROOT);
-            names.putIfAbsent(key, name);
-            Integer kept = ids.get(key);
-            if (kept == null || id < kept) {
-                ids.put(key, id);
-                heads.remove(key);
-                if (npc != null && npc.getChatheadModels() != null && npc.getChatheadModels().length > 0) {
-                    heads.add(key);
-                }
-            }
-        }
-
-        private boolean done() {
-            if (building.remove(kind)) {
-                // Not mid-way through whatever needed the names now (e.g. drawing a label).
-                onLoaded.forEach(clientThread::invokeLater);
-                onLoaded.clear();
-            }
-            return true;
-        }
-    }
-
     // Prayers, skills, spells, bosses from the game, then sprite-names.json; each named "Name (Category)", e.g.
-    // "Wind Surge (Spell)". The first to take a name keeps it.
-    private void buildSprites(Map<String, String> names, Map<String, Integer> ids) {
+    // "Wind Surge (Spell)". The first to take a name keeps it (see search()).
+    private void sprites(Visit visit) {
         try {
             // The prayer book's prayers, then those they lead to (Deadeye, Mystic Vigour, Zeal).
             List<Integer> prayers = new ArrayList<>();
@@ -502,38 +458,38 @@ public class IconNames {
             }
             for (int i = 0; i < prayers.size(); i++) {
                 ItemComposition prayer = client.getItemDefinition(prayers.get(i));
-                addSprite(names, ids, prayer.getStringValue(PRAYER_NAME) + " (Prayer)", prayer.getIntValue(PRAYER_ICON));
+                addSprite(visit, prayer.getStringValue(PRAYER_NAME) + " (Prayer)", prayer.getIntValue(PRAYER_ICON));
                 int next = prayer.getIntValue(PRAYER_NEXT);
                 if (next > 0 && !prayers.contains(next)) {
                     prayers.add(next);
                 }
             }
-            spellVariables.forEachSpellSprite((name, sprite) -> addSprite(names, ids, name + " (Spell)", sprite));
+            spellVariables.forEachSpellSprite((name, sprite) -> addSprite(visit, name + " (Spell)", sprite));
         } catch (RuntimeException e) {
             log.warn("Couldn't read prayer or spell icons", e);
         }
         tableRows(DBTableID.HiscoresSkillInfo.ID, DBTableID.HiscoresSkillInfo.COL_SKILLNAME, DBTableID.HiscoresSkillInfo.COL_SKILLICON,
-            (name, icon) -> addSprite(names, ids, name + " (Skill)", icon));
+            (name, icon) -> addSprite(visit, name + " (Skill)", icon));
         tableRows(DBTableID.HiscoresBossesInfo.ID, DBTableID.HiscoresBossesInfo.COL_BOSSNAME, DBTableID.HiscoresBossesInfo.COL_BOSSICON,
-            (name, icon) -> addSprite(names, ids, name + " (Hiscore)", icon));
-        jsonSprites(spriteJson, "sprites").forEach((name, id) -> addSprite(names, ids, name, id));
+            (name, icon) -> addSprite(visit, name + " (Hiscore)", icon));
+        jsonSprites("sprites").forEach((name, id) -> addSprite(visit, name, id));
     }
 
-    // The bundled sprite-names.json; empty if unreadable.
-    private static JsonObject bundledSprites() {
-        try (Reader reader = new InputStreamReader(IconNames.class.getResourceAsStream("sprite-names.json"), StandardCharsets.UTF_8)) {
-            return new JsonParser().parse(reader).getAsJsonObject();
+    // The bundled sprite-names.json's text; empty if unreadable.
+    private static String bundledSprites() {
+        try (InputStream in = IconNames.class.getResourceAsStream("sprite-names.json")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (Exception e) {
             log.warn("Couldn't load sprite names", e);
-            return new JsonObject();
+            return "{}";
         }
     }
 
-    // A name -> sprite ID map from json, in order: "sprites", RuneLite's SpriteID constants as "Name (Category)", or
-    // "categories". Empty if missing.
-    private static Map<String, Integer> jsonSprites(JsonObject json, String key) {
+    // A name -> sprite ID map from sprite-names.json, in order: "sprites", RuneLite's SpriteID constants as "Name
+    // (Category)", or "categories". Empty if missing.
+    private Map<String, Integer> jsonSprites(String key) {
         Map<String, Integer> sprites = new LinkedHashMap<>();
-        JsonObject section = json.getAsJsonObject(key);
+        JsonObject section = new JsonParser().parse(spriteText).getAsJsonObject().getAsJsonObject(key);
         if (section != null) {
             for (Map.Entry<String, JsonElement> sprite : section.entrySet()) {
                 sprites.put(sprite.getKey(), sprite.getValue().getAsInt());
@@ -557,13 +513,10 @@ public class IconNames {
         }
     }
 
-    private static void addSprite(Map<String, String> names, Map<String, Integer> ids, @Nullable String rawName, int id) {
+    private static void addSprite(Visit visit, @Nullable String rawName, int id) {
         String name = clean(rawName);
         if (name != null && id > 0) {
-            String key = name.toLowerCase(Locale.ROOT);
-            if (names.putIfAbsent(key, name) == null) {
-                ids.put(key, id);
-            }
+            visit.accept(id, name, false);
         }
     }
 

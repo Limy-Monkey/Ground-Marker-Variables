@@ -10,6 +10,7 @@ import com.groundmarkervariables.variables.label.ConditionalVariable;
 import com.groundmarkervariables.variables.support.IconNames;
 import com.groundmarkervariables.variables.support.NamedColors;
 import java.awt.Color;
+import java.awt.EventQueue;
 import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -223,9 +224,10 @@ public class AdvancedLabelEditor extends ChatboxTextInput {
         this.clientThread = clientThread;
         this.sharingManager = sharingManager;
         this.iconNames = iconNames;
-        // Names still loading when suggested: suggested again once they have, if still open.
-        completer.onNamesLoaded(() -> {
+        // An item / NPC search read in the background is ready: completed again, if still open.
+        iconNames.onSearched(() -> {
             if (chatboxPanelManager.getCurrentInput() == this) {
+                completedFor = null;
                 update();
             }
         });
@@ -237,6 +239,7 @@ public class AdvancedLabelEditor extends ChatboxTextInput {
     @Override
     protected void close() {
         iconOverlay.clear();
+        iconNames.forget();
         // Handed off to the import, which comes back here: its onClose (e.g. clearing the tile's preview) waits for then.
         if (handingOff) {
             handingOff = false;
@@ -264,11 +267,28 @@ public class AdvancedLabelEditor extends ChatboxTextInput {
         return this;
     }
 
-    // What completes the token at the cursor, or null (e.g. with text selected).
+    // What completes the token at the cursor, or null (e.g. with text selected): worked out once per text and cursor, not on
+    // every redraw (e.g. each scroll of the list).
     @Nullable
     private Completion completion() {
-        return getCursorStart() != getCursorEnd() ? null : completer.complete(getValue(), getCursorStart());
+        String key = getValue() + "\0" + getCursorStart() + "\0" + getCursorEnd();
+        if (key.equals(completedFor)) {
+            return completed;
+        }
+        Completion completion = getCursorStart() != getCursorEnd() ? null : completer.complete(getValue(), getCursorStart());
+        // Not one worked out on the key thread (Tab before a redraw), which can't read sprites.
+        if (!EventQueue.isDispatchThread()) {
+            completed = completion;
+            completedFor = key;
+        }
+        return completion;
     }
+
+    // The last completion worked out on the client thread, and the text and cursor it's for: redraws and Tab reuse it.
+    @Nullable
+    private volatile Completion completed;
+    @Nullable
+    private volatile String completedFor;
 
     // The preferred completion's text: the ghost, and what Tab inserts. Null if none.
     @Nullable

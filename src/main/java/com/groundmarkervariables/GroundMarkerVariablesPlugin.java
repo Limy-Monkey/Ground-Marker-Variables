@@ -662,7 +662,7 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
                 color != null ? color : config.markerColor())
             .prompt("Tile label")
             .value(currentLabel)
-            .onDone((Consumer<String>) newLabel -> clientThread.invoke(() -> save.accept(iconNames.expand(newLabel))))
+            .onDone((Consumer<String>) newLabel -> iconNames.whenKnown(newLabel, () -> clientThread.invoke(() -> save.accept(iconNames.expand(newLabel)))))
             .onClose(onClose)
             .build();
     }
@@ -740,9 +740,10 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
     // Mirrors core's labelTile()/savePoints() persistence — we can't call those directly since
     // they're private on core's plugin instance, but writing to the same config key means our
     // own onConfigChanged picks this up and refreshes the overlay for free.
-    // <npc=Name> / <item=Name> / <sprite=Name> become IDs here, on the client thread (IconNames reads game data).
+    // <npc=Name> / <item=Name> / <sprite=Name> become IDs here: names looked up in the background first, then on the client
+    // thread (IconNames reads game data).
     private void saveLabel(WorldPoint worldPoint, String newLabel) {
-        clientThread.invoke(() -> saveExpandedLabel(worldPoint, iconNames.expand(newLabel)));
+        iconNames.whenKnown(newLabel, () -> clientThread.invoke(() -> saveExpandedLabel(worldPoint, iconNames.expand(newLabel))));
     }
 
     // A saved marker's label (icon names already IDs); also the Marker Manager's Edit.

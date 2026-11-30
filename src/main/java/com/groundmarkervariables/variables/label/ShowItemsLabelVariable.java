@@ -102,7 +102,7 @@ public class ShowItemsLabelVariable implements LabelVariable, PartyMemberVariabl
 
     // Every item's name, carried ones first (see IconNames#matches).
     private List<String> itemNames() {
-        return iconNames.matches(IconNames.Kind.ITEM, "");
+        return List.copyOf(iconNames.matches(IconNames.Kind.ITEM, "").keySet());
     }
 
     private List<Match> findLocal(String search) {

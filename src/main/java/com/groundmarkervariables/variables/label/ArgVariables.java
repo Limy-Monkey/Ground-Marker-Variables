@@ -39,6 +39,7 @@ import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.xptracker.XpTrackerPlugin;
 import net.runelite.client.plugins.xptracker.XpTrackerService;
 import net.runelite.client.util.QuantityFormatter;
+import net.runelite.http.api.item.ItemPrice;
 
 // The one-argument variables, {name <arg>}, one line each (plus their variables.json entry). number() ones are
 // MathVariable operands; .party() ones also resolve for other members in {party} rows.
@@ -81,7 +82,7 @@ public class ArgVariables {
                 (name, v) -> v.isEmpty() ? "" : richText.labeled(groupState.group(name) != null ? groupState.group(name).name : name, v))
                 .suggest(() -> groupState.names(), null),
             number("price", item -> Objects.requireNonNullElse(itemPrice(item), ConditionEvaluator.NULL),
-                (item, v) -> itemPrice(item) == null ? null : richText.labeled(iconNames.itemNamed(item), QuantityFormatter.quantityToStackSize(itemPrice(item))))
+                (item, v) -> itemPrice(item) == null ? null : richText.labeled(tradeable(item).getName(), QuantityFormatter.quantityToStackSize(itemPrice(item))))
                 .suggest(() -> itemManager.search("").stream().map(price -> price.getName()).distinct().collect(Collectors.toList()), Args.ITEM_ICON),
             text("hasItem", typed -> loggedIn() ? !items(typed, null).isEmpty() : null, (typed, v) -> heldItem(typed, null))
                 .party((typed, member) -> !items(typed, member).isEmpty(), this::heldItem, (typed, v) -> heldItem(typed, null))
@@ -208,7 +209,7 @@ public class ArgVariables {
 
     // Every item's name, carried ones first (see IconNames#matches).
     private List<String> itemNames() {
-        return iconNames.matches(IconNames.Kind.ITEM, "");
+        return List.copyOf(iconNames.matches(IconNames.Kind.ITEM, "").keySet());
     }
 
     // Each dosed item once, without its "(N)" (e.g. "Prayer potion"), carried ones first; noting its highest dose's name
@@ -253,11 +254,17 @@ public class ArgVariables {
         return prefix + (Math.floor(secs) == secs ? String.format("%02d", (int) secs) : String.format("%05.2f", secs));
     }
 
+    // The tradeable item named item (any case, ignoring apostrophes), from RuneLite's own price list; null if none.
+    @Nullable
+    private ItemPrice tradeable(String item) {
+        String wanted = IconNames.loose(item);
+        return itemManager.search("").stream().filter(price -> IconNames.loose(price.getName()).equals(wanted)).findFirst().orElse(null);
+    }
+
     @Nullable
     private Long itemPrice(String item) {
-        String name = iconNames.itemNamed(item);
-        Integer id = name == null ? null : iconNames.id(IconNames.Kind.ITEM, name);
-        return id == null ? null : itemManager.getItemPrice(id);
+        ItemPrice price = tradeable(item);
+        return price == null ? null : itemManager.getItemPrice(price.getId());
     }
 
     // Ours when member is null.

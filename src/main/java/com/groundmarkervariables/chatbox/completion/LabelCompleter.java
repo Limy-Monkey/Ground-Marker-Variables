@@ -114,13 +114,6 @@ public class LabelCompleter {
     // in the background; those still to work out, in order asked.
     private final Map<String, Optional<Completion.Icon>> icons = new HashMap<>();
     private final Set<String> pending = new LinkedHashSet<>();
-    // The editor's redraw, once names still loading have (see onNamesLoaded).
-    private Runnable refresh = () -> {};
-
-    // Run when names a completion needed have loaded (they load in the background), so it can be shown again.
-    public void onNamesLoaded(Runnable refresh) {
-        this.refresh = refresh;
-    }
 
     // The editor's recent and nearby labels (its own lists, kept up to date by it).
     public void labels(List<String> recentLabels, List<String> nearbyLabels) {
@@ -142,8 +135,7 @@ public class LabelCompleter {
         return null;
     }
 
-    // Client thread. Works out pending icons, in order, until this tick's time is spent, skipping those whose names
-    // are still loading; true (done) once none are left.
+    // Client thread. Works out pending icons, in order, until this tick's time is spent; true (done) once none are left.
     private boolean work() {
         long end = System.nanoTime() + WORK_NANOS;
         for (Iterator<String> it = pending.iterator(); it.hasNext() && System.nanoTime() < end; ) {
@@ -166,8 +158,7 @@ public class LabelCompleter {
         icon.parts.forEach(this::draw);
     }
 
-    // The first sprite, item, NPC, ... syntax resolves to (empty if none); null while names it needs are still
-    // loading, which starts them.
+    // The first sprite, item, NPC, ... syntax resolves to (empty if none).
     @Nullable
     private Optional<Completion.Icon> resolve(String syntax) {
         // Args.firstOf's: the first that shows.
@@ -179,7 +170,7 @@ public class LabelCompleter {
 
         if (syntax.startsWith(Args.NPC_ICON_PREFIX)) {
             String name = syntax.substring(Args.NPC_ICON_PREFIX.length());
-            return iconNames.ready(IconNames.Kind.NPC) ? resolve("<npc=" + name + (iconNames.hasHead(name) ? ",head" : "") + ">") : null;
+            return resolve("<npc=" + name + (iconNames.hasHead(name) ? ",head" : "") + ">");
         }
 
         if (syntax.startsWith(Args.COLOR_ICON_PREFIX)) {
@@ -194,14 +185,11 @@ public class LabelCompleter {
                 : resolve(spriteNamed(name, "Hiscore"));
         }
 
-        // Names need their kind loaded; a variable may name items (e.g. {charges toxic blowpipe, icon}).
-        for (IconNames.Kind kind : IconNames.Kind.values()) {
-            if ((syntax.contains("<" + kind.tag + "=") || (kind == IconNames.Kind.ITEM && syntax.contains("{"))) && !iconNames.ready(kind)) {
-                return null;
-            }
-        }
-
         String expanded = iconNames.expand(emojis.expand(syntax));
+        // A name still being looked up: tried again on a later pass (see work()).
+        if (!iconNames.ready(expanded)) {
+            return null;
+        }
         String resolved = labelResolver.resolve(expanded);
         Matcher tag = ICON_TAG.matcher(resolved);
         Completion.Icon icon = null;
@@ -285,8 +273,6 @@ public class LabelCompleter {
     @Nullable
     public Completion complete(String text, int cursor) {
         Completion completion = withVariableIcons(completeToken(text, cursor), text, cursor);
-        // Names it needs may still be loading: shown again once they have.
-        iconNames.whenLoaded(refresh);
         if (completion == null || completion.preferred < 0) {
             return completion;
         }
@@ -650,7 +636,9 @@ public class LabelCompleter {
             return null;
         }
         // An exact name is listed too, to close it.
-        Matches matches = matches(partial, iconNames.matches(kind, partial));
+        // Each name's ID, for its icon and (an NPC's) chathead.
+        Map<String, Integer> ids = iconNames.matches(kind, partial);
+        Matches matches = matches(partial, List.copyOf(ids.keySet()));
         List<String> starting = matches.names;
         List<String> contained = matches.contained;
         if (matches.exact != null) {
@@ -662,12 +650,14 @@ public class LabelCompleter {
         String closer = closed ? "" : ">";
         Completion completion = Completion.of(starting, partial.length(), closer, starting.isEmpty() || partial.isEmpty() ? null : starting.get(0))
             .withContained(contained, partial.length(), closer)
-            .withIcons(kind == IconNames.Kind.NPC ? Args.NPC_ICON : name -> "<" + kind.tag + "=" + name + ">");
+            .withIcons(name -> ids.containsKey(name) ? "<" + kind.tag + "=" + ids.get(name)
+                + (kind == IconNames.Kind.NPC && iconNames.hasHead(ids.get(name)) ? ",head" : "") + ">" : null);
         // An NPC with a chathead completes without ">", so ",head" can be offered next.
         if (kind == IconNames.Kind.NPC && !closer.isEmpty()) {
             List<Completion.Option> options = new ArrayList<>();
             for (Completion.Option option : completion.options) {
-                boolean open = option.label != null && !option.label.equalsIgnoreCase(partial.trim()) && iconNames.hasHead(option.label);
+                boolean open = option.label != null && !option.label.equalsIgnoreCase(partial.trim()) && ids.containsKey(option.label)
+                    && iconNames.hasHead(ids.get(option.label));
                 options.add(open ? new Completion.Option(option.label, option.insert.substring(0, option.insert.length() - closer.length()),
                     option.replace, option.icon, option.description) : option);
             }
@@ -682,8 +672,9 @@ public class LabelCompleter {
             completion = completion.around(options, List.of());
         }
         // A typed NPC with a chathead also offers ",head" first.
-        if (kind == IconNames.Kind.NPC && iconNames.hasHead(partial)) {
-            completion = completion.around(List.of(new Completion.Option(",head", ",head" + closer, 0, "<npc=" + partial.trim() + ",head>")), List.of());
+        if (kind == IconNames.Kind.NPC && matches.exact != null && iconNames.hasHead(ids.get(matches.exact))) {
+            completion = completion.around(List.of(new Completion.Option(",head", ",head" + closer, 0, "<npc=" + ids.get(matches.exact) + ",head>")),
+                List.of());
         }
         return completion;
     }

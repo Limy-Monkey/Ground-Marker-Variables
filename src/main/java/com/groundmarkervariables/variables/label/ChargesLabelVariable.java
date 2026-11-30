@@ -9,13 +9,10 @@ import com.groundmarkervariables.variables.support.Emojis;
 import com.groundmarkervariables.variables.support.IconNames;
 import com.groundmarkervariables.variables.support.ItemCharges;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.runelite.client.util.QuantityFormatter;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -93,14 +90,16 @@ public class ChargesLabelVariable implements LabelVariable {
         return charges == ItemCharges.UNLIMITED_CHARGES ? label + ": " + infinity() : richText.labeled(label, String.valueOf(charges));
     }
 
-    // The items with saved charges, by their in-game names where one matches (see IconNames#itemNamed).
-    private Collection<String> itemNames() {
-        Set<String> names = new LinkedHashSet<>();
-        for (String name : itemCharges.names()) {
-            String item = iconNames.itemNamed(name);
-            names.add(item != null ? item : name);
-        }
-        return names;
+    // Client thread. item's icon: the carried or worn one's, else looked up in the background (none until then; see
+    // IconNames#id). "" if no item has its name (e.g. "Quetzal whistle").
+    private String iconOf(String item) {
+        Integer id = iconNames.id(IconNames.Kind.ITEM, item);
+        return id == null ? "" : "<item=" + id + ">";
+    }
+
+    // The items with saved charges, as the charges plugins name them.
+    private List<String> itemNames() {
+        return itemCharges.names();
     }
 
     // What item's container holds, for icons and the stored-item extras. Looked up where it can be (client thread),
@@ -129,9 +128,7 @@ public class ChargesLabelVariable implements LabelVariable {
         if (options.flag("icon")) {
             Integer charges = charges(item, options);
             if (charges != null) {
-                // No icon if no item has its name (e.g. "Quetzal whistle").
-                String named = iconNames.itemNamed(item);
-                String icon = named == null ? "" : iconNames.expand("<item=" + named + ">");
+                String icon = iconOf(item);
                 parts.add(icon + "x" + (charges == ItemCharges.UNLIMITED_CHARGES ? infinity() : QuantityFormatter.quantityToStackSize(charges)));
             }
         }
