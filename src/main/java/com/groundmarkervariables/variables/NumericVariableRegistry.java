@@ -7,10 +7,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 
 // The variables usable as a MathVariable operand -- the ones whose Plain Text is always a
 // plain number. Separate from VariableRegistry so MathVariable avoids depending on
 // ConditionEvaluator (circular -- see ConditionEvaluator's own comment).
+@Singleton
 public class NumericVariableRegistry {
     // LabelCompleter's autocomplete name/prefix for each variable above.
     public static final Set<String> NAMES = Set.of(

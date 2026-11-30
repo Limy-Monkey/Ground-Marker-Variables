@@ -4,7 +4,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.groundmarkervariables.chatbox.ChatboxWidgets;
-import com.groundmarkervariables.variables.label.SpellVariables;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -30,7 +29,6 @@ import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.EnumID;
 import net.runelite.api.IndexDataBase;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
@@ -77,10 +75,6 @@ public class IconNames {
     private static final int LOOKING = -2;
     private static final int NONE = -1;
 
-    // A prayer object's (see sprites()) name, prayer-book icon, and the prayer it leads to (e.g. Eagle Eye to Deadeye).
-    private static final int PRAYER_NAME = 1752;
-    private static final int PRAYER_ICON = 1757;
-    private static final int PRAYER_NEXT = 1760;
 
     // head: an NPC's chathead; an item's Grand Exchange tradeability.
     interface Visit {
@@ -89,7 +83,6 @@ public class IconNames {
 
     private final Client client;
     private final ClientThread clientThread;
-    private final SpellVariables spellVariables;
     private final ScheduledExecutorService executor;
 
     // The latest item / NPC search read in the background (see matches()): what it's for (kind and loose text) and its
@@ -107,14 +100,17 @@ public class IconNames {
     private volatile Set<String> heldItems = Set.of();
     // See bossSprite(). Client thread only.
     private Map<String, Integer> bossSprites;
-    // sprite-names.json's text, parsed each time it's read (see jsonSprites()): the bundled copy until updateSprites()
-    // replaces it.
+    // sprite-names.json's text (the bundled copy until updateSprites() replaces it), and parsed while a chatbox reading it
+    // is open (see jsonSprites() and forget()).
     private volatile String spriteText = bundledSprites();
+    @Nullable
+    private volatile JsonObject spriteJson;
 
     // A newer sprite-names.json (see LatestData), if it parses.
     public void updateSprites(String json) {
         new JsonParser().parse(json).getAsJsonObject();
         spriteText = json;
+        spriteJson = null;
     }
 
     // Searches listed first after a bare "<sprite=", each with its sprite: every sprite name ends in its "(Category)".
@@ -216,11 +212,10 @@ public class IconNames {
 
     // Every name starting with partial (all of them if it's empty): an exact match, then nearby NPCs / held items, then the
     // rest shortest first; then names only containing it, shortest first. Each with its ID (see search()). On the client
-    // thread, an item / NPC search isn't read there: the latest one for kind is given (whoever asked filters it again),
-    // and a new one, if partial changed, is read in the background, then the editor redraws (see onSearched()). Elsewhere,
-    // and for sprites, read now (sprites only on the client thread).
+    // thread, a search isn't read there: the latest one for kind is given (whoever asked filters it again), and a new one,
+    // if partial changed, is read in the background, then the editor redraws (see onSearched()). Elsewhere, read now.
     public Map<String, Integer> matches(Kind kind, String partial) {
-        if (kind == Kind.SPRITE || !client.isClientThread()) {
+        if (!client.isClientThread()) {
             return search(kind, partial);
         }
         Map.Entry<Kind, String> asked = Map.entry(kind, loose(partial));
@@ -234,10 +229,11 @@ public class IconNames {
         return read != null && read.getKey() == kind ? last : Map.of();
     }
 
-    // The editor closed: its latest search's names freed.
+    // A chatbox reading names closed (the label editor, Marker Manager): its latest search and the parsed sprite names freed.
     public void forget() {
         lastFor = null;
         last = Map.of();
+        spriteJson = null;
     }
 
     // The editor's redraw, once a search read in the background is ready (see matches()).
@@ -254,11 +250,8 @@ public class IconNames {
         clientThread.invoke(searched);
     }
 
-    // As matches(), every definition read now; sprites only on the client thread, elsewhere none.
+    // As matches(), every definition read now (any thread).
     private Map<String, Integer> search(Kind kind, String partial) {
-        if (kind == Kind.SPRITE && !client.isClientThread()) {
-            return Map.of();
-        }
         String lower = loose(partial);
         Map<String, String> names = new HashMap<>();
         Map<String, Integer> ids = new HashMap<>();
@@ -294,8 +287,8 @@ public class IconNames {
         return ranked;
     }
 
-    // Every named NPC / item / sprite, read now; for an NPC, whether it has a chathead model. Items and NPCs from the cache's
-    // raw definitions (see CacheNames), on any thread; sprites on the client thread.
+    // Every named NPC / item / sprite, read now (any thread): items and NPCs from the cache's raw definitions (see
+    // CacheNames), with an NPC's chathead and an item's GE tradeability; sprites from sprite-names.json.
     private void scan(Kind kind, Visit visit) {
         if (kind == Kind.SPRITE) {
             sprites(visit);
@@ -381,7 +374,7 @@ public class IconNames {
     }
 
     // Client thread. name's ID: a nearby NPC's / held item's, else known's; one not known yet is looked up in the background
-    // (see ready()), null until then. A sprite's is read now.
+    // (see ready()), null until then.
     @Nullable
     public Integer id(Kind kind, String name) {
         if (kind == Kind.NPC) {
@@ -393,8 +386,8 @@ public class IconNames {
             }
         }
         Integer held = kind == Kind.ITEM ? held(name) : null;
-        if (held != null || kind == Kind.SPRITE) {
-            return held != null ? held : exact(kind, name);
+        if (held != null) {
+            return held;
         }
         String key = kind + ":" + loose(name);
         if (known.putIfAbsent(key, LOOKING) == null) {
@@ -404,13 +397,13 @@ public class IconNames {
         return id < 0 ? null : id;
     }
 
-    // Whether none of label's <npc=Name> / <item=Name> are still being looked up (see id()).
+    // Whether none of label's <npc=Name> / <item=Name> / <sprite=Name> are still being looked up (see id()).
     public boolean ready(String label) {
         return tags(label).noneMatch(key -> known.get(key) == LOOKING);
     }
 
-    // Off the client thread: each of label's <npc=Name> / <item=Name> looked up (see known), then then; so expand(), on the
-    // client thread, needn't wait for any (e.g. saving).
+    // Off the client thread: each of label's name tags looked up (see known), then then; so expand(), on the client thread,
+    // needn't wait for any (e.g. saving).
     public void whenKnown(String label, Runnable then) {
         executor.execute(() -> {
             tags(label).forEach(key -> known.put(key, Objects.requireNonNullElse(exact(Kind.valueOf(key.split(":", 2)[0]),
@@ -419,9 +412,9 @@ public class IconNames {
         });
     }
 
-    // label's <npc=Name> / <item=Name>, as known's keys.
+    // label's name tags, as known's keys.
     private Stream<String> tags(@Nullable String label) {
-        return Stream.of(Kind.NPC, Kind.ITEM).flatMap(kind -> kind.pattern.matcher(label == null ? "" : label).results()
+        return Stream.of(Kind.values()).flatMap(kind -> kind.pattern.matcher(label == null ? "" : label).results()
             .map(tag -> kind + ":" + loose(tag.group(1))));
     }
 
@@ -447,31 +440,9 @@ public class IconNames {
         return held;
     }
 
-    // Prayers, skills, spells, bosses from the game, then sprite-names.json; each named "Name (Category)", e.g.
-    // "Wind Surge (Spell)". The first to take a name keeps it (see search()).
+    // sprite-names.json's, each named "Name (Category)", e.g. "Wind Surge (Spell)"; its game prayers, spells, skills and
+    // bosses first. The first to take a name keeps it (see search()). Any thread.
     private void sprites(Visit visit) {
-        try {
-            // The prayer book's prayers, then those they lead to (Deadeye, Mystic Vigour, Zeal).
-            List<Integer> prayers = new ArrayList<>();
-            for (int prayer : client.getEnum(EnumID.PRAYERS_NORMAL).getIntVals()) {
-                prayers.add(prayer);
-            }
-            for (int i = 0; i < prayers.size(); i++) {
-                ItemComposition prayer = client.getItemDefinition(prayers.get(i));
-                addSprite(visit, prayer.getStringValue(PRAYER_NAME) + " (Prayer)", prayer.getIntValue(PRAYER_ICON));
-                int next = prayer.getIntValue(PRAYER_NEXT);
-                if (next > 0 && !prayers.contains(next)) {
-                    prayers.add(next);
-                }
-            }
-            spellVariables.forEachSpellSprite((name, sprite) -> addSprite(visit, name + " (Spell)", sprite));
-        } catch (RuntimeException e) {
-            log.warn("Couldn't read prayer or spell icons", e);
-        }
-        tableRows(DBTableID.HiscoresSkillInfo.ID, DBTableID.HiscoresSkillInfo.COL_SKILLNAME, DBTableID.HiscoresSkillInfo.COL_SKILLICON,
-            (name, icon) -> addSprite(visit, name + " (Skill)", icon));
-        tableRows(DBTableID.HiscoresBossesInfo.ID, DBTableID.HiscoresBossesInfo.COL_BOSSNAME, DBTableID.HiscoresBossesInfo.COL_BOSSICON,
-            (name, icon) -> addSprite(visit, name + " (Hiscore)", icon));
         jsonSprites("sprites").forEach((name, id) -> addSprite(visit, name, id));
     }
 
@@ -489,7 +460,12 @@ public class IconNames {
     // (Category)", or "categories". Empty if missing.
     private Map<String, Integer> jsonSprites(String key) {
         Map<String, Integer> sprites = new LinkedHashMap<>();
-        JsonObject section = new JsonParser().parse(spriteText).getAsJsonObject().getAsJsonObject(key);
+        JsonObject json = spriteJson;
+        if (json == null) {
+            json = new JsonParser().parse(spriteText).getAsJsonObject();
+            spriteJson = json;
+        }
+        JsonObject section = json.getAsJsonObject(key);
         if (section != null) {
             for (Map.Entry<String, JsonElement> sprite : section.entrySet()) {
                 sprites.put(sprite.getKey(), sprite.getValue().getAsInt());

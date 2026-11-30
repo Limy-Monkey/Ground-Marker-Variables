@@ -685,6 +685,7 @@ public class MarkerManager extends SearchableChatbox {
     @Override
     protected void close() {
         mapPins.clear();
+        iconNames.forget();
         super.close();
     }
 

@@ -8,7 +8,6 @@ import com.groundmarkervariables.chatbox.WorldMapPins;
 import com.groundmarkervariables.markers.ExternalMarkerManager;
 import com.groundmarkervariables.markers.GroundMarkerPointData;
 import com.groundmarkervariables.markers.minify.MarkerMinifier;
-import com.groundmarkervariables.variables.LabelResolver;
 
 import java.util.List;
 import java.util.Map;
@@ -30,42 +29,17 @@ import net.runelite.client.util.Text;
 //
 // Other plugins talk to us through RuneLite's PluginMessage event: post one to the EventBus with
 // namespace "ground-marker-variables", a message name below, and its data. Unknown names and malformed data are
-// ignored (with a log warning for markers). There are three APIs:
+// ignored (with a log warning for markers). There are two APIs:
 //
-//   1. Resolve      -- resolve label text containing our variables, e.g. "{rsn} is {lvl_agility}".
-//   2. SetMarkers / ClearMarkers -- render tiles through our engine.
-//   3. Search       -- ask to search the Marker Manager, e.g. for a tile.
+//   1. SetMarkers / ClearMarkers -- render tiles through our engine.
+//   2. Search       -- ask to search the Marker Manager, e.g. for a tile.
 //
 // Replies: put an empty, mutable Map<String, Object> (e.g. a HashMap) in the data under "reply". EventBus.post() is
 // synchronous, so we fill it in before post() returns. If it's still empty afterwards, Ground Marker Variables isn't
-// running. Every reply includes "version" (Integer, currently 1), raised on breaking changes.
+// running. Every reply includes "version" (Integer, currently 2), raised on breaking changes.
 //
 // ---------------------------------------------------------------------------------------------------------------
-// 1. Resolve
-// ---------------------------------------------------------------------------------------------------------------
-// Request   name "Resolve"
-//   text    String  required  Text to resolve.
-//   reply   Map     required  Filled in with the result.
-//
-// Reply
-//   result   String           The resolved text.
-//   version  Integer          API version.
-//
-// Notes
-//   - Only variables resolve. Tile settings ({tileCol}, {highlight}, {align}, {ground}, ...) are left as written.
-//   - Tokens resolve as Rich Text by default (the user's "Rich Text by default" setting). Prefix "{^...}" for Plain
-//     Text ("{^kc cg}" -> "385") or "{&...}" for Rich Text, for output independent of the user's config.
-//   - A token that can't resolve is left as written. Some need another plugin running: {xpRate_<skill>} needs XP
-//     Tracker ("N/A" otherwise), {loot <monster>} the Loot Tracker.
-//
-// Example
-//   Map<String, Object> reply = new HashMap<>();
-//   eventBus.post(new PluginMessage("ground-marker-variables", "Resolve",
-//       Map.of("text", "{^rsn} kc: {^kc toa}", "reply", reply)));
-//   String result = (String) reply.get("result"); // null if Ground Marker Variables isn't running
-//
-// ---------------------------------------------------------------------------------------------------------------
-// 2. SetMarkers / ClearMarkers
+// 1. SetMarkers / ClearMarkers
 // ---------------------------------------------------------------------------------------------------------------
 // Request   name "SetMarkers": replaces every marker in the group.
 //   plugin    String  required  Your namespace, shown to users as the group's owner.
@@ -106,7 +80,7 @@ import net.runelite.client.util.Text;
 //       Map.of("plugin", "my-plugin", "group", "my-plugin-tiles")));
 //
 // ---------------------------------------------------------------------------------------------------------------
-// 3. Search
+// 2. Search
 // ---------------------------------------------------------------------------------------------------------------
 // Request   name "Search"
 //   plugin  String  required  Your plugin's name, shown to the user.
@@ -133,15 +107,13 @@ import net.runelite.client.util.Text;
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class PluginMessageHandler {
     static final String NAMESPACE = "ground-marker-variables";
-    static final String RESOLVE_EVENT = "Resolve";
     static final String SET_MARKERS_EVENT = "SetMarkers";
     static final String CLEAR_MARKERS_EVENT = "ClearMarkers";
     static final String SEARCH_EVENT = "Search";
     // Raised on breaking changes to the API above.
-    static final int API_VERSION = 1;
+    static final int API_VERSION = 2;
 
     private final EventBus eventBus;
-    private final LabelResolver labelResolver;
     private final ClientThread clientThread;
     private final MarkerMinifier markerMinifier;
     private final ExternalMarkerManager externalMarkerManager;
@@ -168,19 +140,7 @@ public class PluginMessageHandler {
         }
         if (SEARCH_EVENT.equals(event.getName())) {
             onSearch(event.getData());
-            return;
         }
-        if (!RESOLVE_EVENT.equals(event.getName())) {
-            return;
-        }
-
-        Object text = event.getData().get("text");
-        Map<String, Object> reply = reply(event.getData());
-        if (!(text instanceof String) || reply == null) {
-            return;
-        }
-
-        fill(reply, Map.of("result", labelResolver.resolve((String) text)));
     }
 
     // Parsed and answered here, on the sender's thread; applied on the client thread.

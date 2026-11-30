@@ -71,6 +71,14 @@ public class Emojis {
     private Map<String, String> names;
     private final Map<String, Optional<BufferedImage>> images = new HashMap<>();
 
+    // Drops the images and the zips' PNG bytes, read again on next use; names stay.
+    public synchronized void clear() {
+        images.clear();
+        if (sets != null) {
+            sets.forEach(set -> set.pngs = null);
+        }
+    }
+
     // ":balloon:" -> "<emoji=1f388>", ":balloon@red:" -> "<emoji=1f388@ff0000>": the overlay's own inline
     // image tag. Unknown names or colors are left as-is.
     public String expand(String label) {

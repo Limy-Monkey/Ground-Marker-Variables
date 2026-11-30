@@ -47,6 +47,13 @@ public class GroundImageRenderer {
     // A black copy of buffer, for a shadow.
     private BufferedImage shadowBuffer;
 
+    public void clear() {
+        UPSCALED.clear();
+        PADDED.clear();
+        buffer = null;
+        shadowBuffer = null;
+    }
+
     // center moved east and north local units in a frame turned facing degrees clockwise (its north toward facing).
     public static LocalPoint turned(LocalPoint center, double east, double north, int facing) {
         double angle = Math.toRadians(facing);

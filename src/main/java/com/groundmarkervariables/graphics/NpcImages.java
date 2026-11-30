@@ -40,6 +40,12 @@ public class NpcImages {
     private final Map<String, Optional<Model>> models = new HashMap<>();
     private final Map<Model, float[][]> turnedVertices = new IdentityHashMap<>();
 
+    public void clear() {
+        images.clear();
+        models.clear();
+        turnedVertices.clear();
+    }
+
     @Nullable
     public BufferedImage image(int npcId, boolean head) {
         return images.computeIfAbsent(npcId + (head ? ",head" : ""), k -> {

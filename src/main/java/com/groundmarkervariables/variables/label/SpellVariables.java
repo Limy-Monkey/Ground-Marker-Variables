@@ -16,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -165,11 +164,6 @@ public class SpellVariables {
             cacheSpells = spells;
         }
         return cacheSpells;
-    }
-
-    // Each of the game's spells: its name and icon sprite.
-    public void forEachSpellSprite(BiConsumer<String, Integer> action) {
-        cacheSpells().forEach((name, spell) -> action.accept(name, spell.sprite));
     }
 
     // A spell as the game defines it (see cacheSpells()).

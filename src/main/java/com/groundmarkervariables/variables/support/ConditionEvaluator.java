@@ -12,6 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 
 import com.groundmarkervariables.variables.LabelVariable;
 import com.groundmarkervariables.variables.label.MathVariable;
@@ -24,6 +25,7 @@ import net.runelite.client.util.QuantityFormatter;
 // variable's own pattern(), so this works for any variable without changes here. == and != are
 // always case-insensitive string equality; ordering comparators need both sides to parse as
 // numbers, or failing that as a clock time (see tryParseTime).
+@Singleton
 public class ConditionEvaluator {
     // "9pm"/"9:00pm" (am/pm required) or "21:00"/"9:00" (24-hour, no marker) — tryParseTime
     // strips spaces/periods first so "3:45 pm" (as {time} itself renders) also matches.

@@ -13,6 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
 import javax.inject.Provider;
+import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 import net.runelite.client.util.Text;
 
@@ -31,6 +32,7 @@ import net.runelite.client.util.Text;
 // above (which would misread "1:45" as a clock time). Rich: false is the normal Rich Text, true
 // swaps in Boolean False Color as a warning. Plain: false is "", true is the bare value. Any
 // other comparator with this variable resolves to a call-to-action instead.
+@Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class BooleanVariable implements LabelVariable {
     private static final Pattern PATTERN = Pattern.compile("\\{(?=[^{}?]*(?:==|!=|<|>|\\|\\||&&))([^{}?]+)\\}");

@@ -10,6 +10,7 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 
 // {<chain> ? <whenTrue> [: <whenFalse>]} — <chain> is any number of "<expr> [<cmp> <value>]"
@@ -17,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 // Branches may contain {...} tokens nested to any depth, including conditionals, e.g.
 // {a ? {b ? X : Y} : Z}. Base variables in the winning branch resolve in LabelResolver's later
 // passes; a metronome there is removed by TileMetaGuard.
+@Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class ConditionalVariable implements LabelVariable {
     private static final String NESTED_TOKEN = "\\{[^{}]*\\}";

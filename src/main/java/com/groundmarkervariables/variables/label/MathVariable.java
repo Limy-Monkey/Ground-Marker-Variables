@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 
 import net.runelite.client.util.QuantityFormatter;
 
@@ -24,6 +25,7 @@ import net.runelite.client.util.QuantityFormatter;
 // and/or literal numbers (e.g. "5", "1.5k"). Parens override the usual * / before + -
 // precedence. Not usable with {metronomeN}. Also supports "<date literal> - date" (or
 // reversed) as a day-count countdown, since {date}'s own Plain Text isn't a number.
+@Singleton
 public class MathVariable implements LabelVariable {
     private static final Pattern PATTERN = Pattern.compile("\\{([^{}]+?(?:\\s[+\\-*/]\\s[^{}]+?)+)\\}");
     private static final Pattern OPERATOR = Pattern.compile("\\s([+\\-*/])\\s");

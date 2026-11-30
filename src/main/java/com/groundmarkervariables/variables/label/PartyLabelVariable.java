@@ -10,6 +10,7 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 
 import com.groundmarkervariables.variables.LabelVariable;
@@ -28,6 +29,7 @@ import net.runelite.client.util.Text;
 
 // {party} -> the party size. LabelResolver renders {party <template>} itself via render(), since
 // the template may contain nested tokens.
+@Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class PartyLabelVariable implements LabelVariable {
     private static final Pattern PATTERN = Pattern.compile("\\{party(?:\\s+([^{}?:<>=!]+?))?\\}", Pattern.CASE_INSENSITIVE);

@@ -6,6 +6,7 @@ import com.groundmarkervariables.variables.label.*;
 import java.util.ArrayList;
 import java.util.List;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 
 // The "base" value-producing variables — the ones ConditionalVariable evaluates the
 // left-hand side of a comparison against. Kept separate from LabelResolver's own list
@@ -16,6 +17,7 @@ import javax.inject.Inject;
 // excluded from conditional support entirely (both as <expr> and inside A/B branches).
 //
 // A new variable: a line in SimpleVariables if it takes no arguments, else its class here.
+@Singleton
 public class VariableRegistry {
     private final List<LabelVariable> variables;
 

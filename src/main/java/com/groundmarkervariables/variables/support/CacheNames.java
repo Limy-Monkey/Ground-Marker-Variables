@@ -65,16 +65,20 @@ class CacheNames {
                 }
                 // An item's: tradeable on the Grand Exchange.
                 head |= !npc && op == 65;
+                // x / y / z and r / t: their bytes before a string or a byte count of shorts.
+                int prefix = "xyzrt".indexOf(code);
+                if (prefix >= 0) {
+                    skip(in, new int[]{2, 13, 15, 4, 6}[prefix]);
+                    code = prefix < 3 ? 's' : 'r';
+                }
                 if (code == 's') {
                     String read = string(in);
                     name = op == 2 ? read : name;
-                } else if (code == 'a' || code == 'b') {
-                    int count = in.get() & 0xFF;
+                } else if (code >= 'a' && code <= 'c' || code == 'r') {
+                    int count = code == 'c' ? in.getShort() & 0xFFFF : (in.get() & 0xFF) + (code == 'r' ? 1 : 0);
                     models |= count > 0 && (op == 1 || op == 61);
                     head |= npc && count > 0 && (op == 60 || op == 62);
                     skip(in, count * (code == 'a' ? 4 : 2));
-                } else if (code == 'c') {
-                    skip(in, 2 * (in.getShort() & 0xFFFF));
                 } else if (code == 'o') {
                     for (in.get(); in.get() != 0; ) {
                         string(in);
@@ -89,9 +93,6 @@ class CacheNames {
                             skip(in, type == 2 ? 8 : 4);
                         }
                     }
-                } else if (code >= 'x') {
-                    skip(in, code == 'x' ? 2 : code == 'y' ? 13 : 15);
-                    string(in);
                 } else if (code == 'q') {
                     for (int bits = in.get() & 0xFF; bits != 0; bits >>= 1) {
                         if ((bits & 1) != 0) {
@@ -99,9 +100,6 @@ class CacheNames {
                             skip(in, (in.get(in.position()) & 0xFF) < 128 ? 1 : 2);
                         }
                     }
-                } else if (code == 'r' || code == 't') {
-                    skip(in, code == 'r' ? 4 : 6);
-                    skip(in, 2 * ((in.get() & 0xFF) + 1));
                 } else {
                     skip(in, code - '0');
                 }

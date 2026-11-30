@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 
 // Applies every registered LabelVariable to a marker's label. To add a new base variable
 // (one usable directly and inside a {expr == value ? a : b} conditional): write a
@@ -29,6 +30,7 @@ import javax.inject.Inject;
 //
 // TileMetaGuard keeps meta variables and metronomes out of branches. Metronome is resolved only after it (resolveMarker),
 // never passed to conditionals or booleans, so it can't be in a condition.
+@Singleton
 public class LabelResolver {
     private static final Pattern HAS_VARIABLE = Pattern.compile(".*\\{.*\\}.*", Pattern.DOTALL);
     private static final Pattern PARTY_START = Pattern.compile("\\{([\\^&*])?party(?=[\\s}])", Pattern.CASE_INSENSITIVE);
@@ -52,6 +54,7 @@ public class LabelResolver {
     private final Emojis emojis;
     private final PartyMemberContext memberContext;
     private final PartyLabelVariable party;
+    // Client thread only, where every label resolves: inside a {party} row, and Plain Text by default (see resolvePlain()).
     private boolean inParty;
     private boolean plainByDefault;
 

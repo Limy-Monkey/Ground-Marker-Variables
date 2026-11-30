@@ -258,6 +258,9 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
     private IconNames iconNames;
 
     @Inject
+    private GroundMarkerVariablesOverlay markerOverlay;
+
+    @Inject
     private LootSessions lootSessions;
 
     @Inject
@@ -895,13 +898,17 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
         }
     }
 
-    // Feeds {6HourTimeRemaining} — see SixHourTimeRemainingLabelVariable.
+    // Feeds {6HourTimeRemaining} (see SixHourTimeRemainingLabelVariable); frees the image and model caches on logout.
     @Subscribe
     public void onGameStateChanged(GameStateChanged event) {
         sixHourTimeRemaining.onGameStateChanged(event.getGameState());
 
         if (event.getGameState() == GameState.LOGGED_IN) {
             announceUpdateIfNeeded();
+        }
+        if (event.getGameState() == GameState.LOGIN_SCREEN) {
+            markerOverlay.clear();
+            iconNames.forget();
         }
     }
 

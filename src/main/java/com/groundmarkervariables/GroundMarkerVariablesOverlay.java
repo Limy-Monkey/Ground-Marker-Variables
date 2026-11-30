@@ -183,6 +183,17 @@ public class GroundMarkerVariablesOverlay {
     private final ItemModels itemModels;
     private final GroundImageRenderer groundImageRenderer;
 
+    // On logout: every image and model cache, rebuilt as tiles draw again.
+    public void clear() {
+        groundModelRenderer.clear();
+        itemModels.clear();
+        npcImages.clear();
+        groundImageRenderer.clear();
+        emojis.clear();
+        List.of(scaledIcons, dimmedIcons, splitIcons, groundRows, silhouettes, groundTexts).forEach(Map::clear);
+        smoothImages.clear();
+    }
+
     // Called by both wrapper overlays, once per pass, so other overlays can draw between tiles
     // and labels. Both passes walk the same cached marker lists.
     public void renderMarkers(Graphics2D graphics, boolean labels) {
