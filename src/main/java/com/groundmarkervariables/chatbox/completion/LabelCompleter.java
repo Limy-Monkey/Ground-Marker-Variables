@@ -177,12 +177,10 @@ public class LabelCompleter {
             return Optional.of(new Completion.Icon(Completion.Icon.Kind.COLOR, syntax.substring(Args.COLOR_ICON_PREFIX.length())));
         }
 
-        // A boss: its hiscores icon, else a sprite of that name.
+        // A boss: its hiscores icon.
         if (syntax.startsWith(Args.BOSS_ICON_PREFIX)) {
-            String name = syntax.substring(Args.BOSS_ICON_PREFIX.length());
-            Integer sprite = iconNames.bossSprite(name);
-            return sprite != null ? Optional.of(new Completion.Icon(Completion.Icon.Kind.SPRITE, String.valueOf(sprite)))
-                : resolve(spriteNamed(name, "Hiscore"));
+            return Optional.ofNullable(iconNames.bossSprite(syntax.substring(Args.BOSS_ICON_PREFIX.length())))
+                .map(sprite -> new Completion.Icon(Completion.Icon.Kind.SPRITE, String.valueOf(sprite)));
         }
 
         String expanded = iconNames.expand(emojis.expand(syntax));
@@ -221,12 +219,6 @@ public class LabelCompleter {
     @Nullable
     private static Completion withIcons(@Nullable Completion completion, Function<String, String> icon) {
         return completion == null ? null : completion.withIcons(icon);
-    }
-
-    // A named sprite tag, for IconNames to expand.
-    // A sprite by its IconNames name, "Name (Category)", e.g. "Piety (Prayer)".
-    private static String spriteNamed(String name, String category) {
-        return "<sprite=" + name + " (" + category + ")>";
     }
 
     // The freely typed parameters, "name: description", of the variable whose arguments are being typed at cursor,

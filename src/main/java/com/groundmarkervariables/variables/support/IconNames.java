@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -35,7 +34,6 @@ import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
-import net.runelite.api.gameval.DBTableID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.util.Text;
@@ -68,6 +66,8 @@ public class IconNames {
 
     // Characters a name can't hold: they'd end or break the tag.
     private static final String NAME_CHARS = "[^<>{}=,@]";
+    private static final Pattern NAME = Pattern.compile(NAME_CHARS + "+");
+    private static final String HISCORE = " (Hiscore)";
     // Config archive groups holding every NPC / item definition.
     private static final int NPC_GROUP = 9;
     private static final int ITEM_GROUP = 10;
@@ -98,8 +98,6 @@ public class IconNames {
     // loose() names of nearby NPCs / held items, ranked first by matches().
     private volatile Set<String> nearbyNpcs = Set.of();
     private volatile Set<String> heldItems = Set.of();
-    // See bossSprite(). Client thread only.
-    private Map<String, Integer> bossSprites;
     // sprite-names.json's text (the bundled copy until updateSprites() replaces it), and parsed while a chatbox reading it
     // is open (see jsonSprites() and forget()).
     private volatile String spriteText = bundledSprites();
@@ -175,30 +173,25 @@ public class IconNames {
         return null;
     }
 
-    // Client thread. A boss's hiscores icon by the names {kc} uses, which differ from the hiscores table's ("Gauntlet"
-    // for "The Gauntlet", "Obor" for "Obor chests opened", ...); null if none.
+    // A boss's "(Hiscore)" sprite by the names {kc} uses, which differ from the hiscores' ("Gauntlet" for "The Gauntlet",
+    // "Obor" for "Obor chests opened", ...), else one named this before a colon ("Doom of Mokhaiotl"); null if none.
     @Nullable
     public Integer bossSprite(String name) {
-        if (bossSprites == null) {
-            bossSprites = loadBossSprites();
+        String key = bossKey(name);
+        Integer beforeColon = null;
+        for (Map.Entry<String, JsonElement> sprite : spriteSection("sprites").entrySet()) {
+            if (!sprite.getKey().endsWith(HISCORE)) {
+                continue;
+            }
+            String boss = sprite.getKey().substring(0, sprite.getKey().length() - HISCORE.length());
+            if (bossKey(boss).equals(key)) {
+                return sprite.getValue().getAsInt();
+            }
+            if (beforeColon == null && boss.indexOf(':') > 0 && bossKey(boss.substring(0, boss.indexOf(':'))).equals(key)) {
+                beforeColon = sprite.getValue().getAsInt();
+            }
         }
-        return bossSprites.get(bossKey(name));
-    }
-
-    // Each row by its whole name; one with a colon also by the part before it, unless a row has that name already.
-    private Map<String, Integer> loadBossSprites() {
-        Map<String, Integer> sprites = new HashMap<>();
-        Map<String, Integer> beforeColon = new HashMap<>();
-        tableRows(DBTableID.HiscoresBossesInfo.ID, DBTableID.HiscoresBossesInfo.COL_BOSSNAME, DBTableID.HiscoresBossesInfo.COL_BOSSICON,
-            (name, icon) -> {
-                sprites.putIfAbsent(bossKey(name), icon);
-                int colon = name.indexOf(':');
-                if (colon > 0) {
-                    beforeColon.putIfAbsent(bossKey(name.substring(0, colon)), icon);
-                }
-            });
-        beforeColon.forEach(sprites::putIfAbsent);
-        return sprites;
+        return beforeColon;
     }
 
     // Lowercase, without a leading "The ", colons, or a trailing "chest(s) (opened)".
@@ -338,13 +331,14 @@ public class IconNames {
         if (kind != Kind.SPRITE) {
             return kind == Kind.NPC ? npcName(id) : itemName(id);
         }
-        String[] shortest = new String[1];
-        sprites((sprite, name, head) -> {
-            if (sprite == id && (shortest[0] == null || name.length() < shortest[0].length())) {
-                shortest[0] = name;
+        // Straight from sprite-names.json, whose names are clean already; per tag, so not copied (see jsonSprites()).
+        String shortest = null;
+        for (Map.Entry<String, JsonElement> sprite : spriteSection("sprites").entrySet()) {
+            if (sprite.getValue().getAsInt() == id && (shortest == null || sprite.getKey().length() < shortest.length())) {
+                shortest = sprite.getKey();
             }
-        });
-        return shortest[0];
+        }
+        return shortest;
     }
 
     // Client thread. "<npc=Verzik Vitur>" -> "<npc=8369>", "<item=Abyssal whip@50%>" -> "<item=4151@50%>",
@@ -460,33 +454,18 @@ public class IconNames {
     // (Category)", or "categories". Empty if missing.
     private Map<String, Integer> jsonSprites(String key) {
         Map<String, Integer> sprites = new LinkedHashMap<>();
+        spriteSection(key).entrySet().forEach(sprite -> sprites.put(sprite.getKey(), sprite.getValue().getAsInt()));
+        return sprites;
+    }
+
+    // That section of the parsed sprite-names.json (kept while a chatbox is open), empty if missing.
+    private JsonObject spriteSection(String key) {
         JsonObject json = spriteJson;
         if (json == null) {
             json = new JsonParser().parse(spriteText).getAsJsonObject();
             spriteJson = json;
         }
-        JsonObject section = json.getAsJsonObject(key);
-        if (section != null) {
-            for (Map.Entry<String, JsonElement> sprite : section.entrySet()) {
-                sprites.put(sprite.getKey(), sprite.getValue().getAsInt());
-            }
-        }
-        return sprites;
-    }
-
-    // Each of a game table's rows with a name and an icon, e.g. a hiscores skill's or boss's.
-    private void tableRows(int table, int nameColumn, int iconColumn, BiConsumer<String, Integer> row) {
-        try {
-            for (int id : client.getDBTableRows(table)) {
-                Object[] name = client.getDBTableField(id, nameColumn, 0);
-                Object[] icon = client.getDBTableField(id, iconColumn, 0);
-                if (name.length > 0 && icon.length > 0 && name[0] instanceof String && icon[0] instanceof Integer) {
-                    row.accept((String) name[0], (Integer) icon[0]);
-                }
-            }
-        } catch (RuntimeException e) {
-            log.warn("Couldn't read table {}", table, e);
-        }
+        return Objects.requireNonNullElse(json.getAsJsonObject(key), new JsonObject());
     }
 
     private static void addSprite(Visit visit, @Nullable String rawName, int id) {
@@ -517,6 +496,6 @@ public class IconNames {
             return null;
         }
         name = Text.removeTags(name).trim();
-        return name.isEmpty() || name.equalsIgnoreCase("null") || !name.matches(NAME_CHARS + "+") ? null : name;
+        return name.isEmpty() || name.equalsIgnoreCase("null") || !NAME.matcher(name).matches() ? null : name;
     }
 }

@@ -202,7 +202,7 @@ public class MarkerManager extends SearchableChatbox {
     // RegionNames' name for point, by the world map drawing it once that's known (then this reloads, if still open).
     @Nullable
     private String areaName(WorldPoint point) {
-        return RegionNames.name(point, mapPins.mapAt(point, this::mapChecked));
+        return RegionNames.name(point, mapPins.mapAt(point));
     }
 
     // areaName(point), else "Dungeon <region id>".
@@ -274,6 +274,7 @@ public class MarkerManager extends SearchableChatbox {
 
     @Override
     protected void open() {
+        mapPins.setOnChecked(this::mapChecked);
         update();
     }
 
@@ -510,7 +511,7 @@ public class MarkerManager extends SearchableChatbox {
     // known. A row's tiles all share them (see infoKey), so its first's is the row's.
     private int infoValue(GroundMarkerPointData point, int i) {
         if (i == MAP) {
-            Integer map = mapPins.mapAt(point.worldPoint(), this::mapChecked);
+            Integer map = mapPins.mapAt(point.worldPoint());
             return map == null ? UNKNOWN : map;
         }
         Integer facts = tileFacts.get(point);
@@ -619,7 +620,7 @@ public class MarkerManager extends SearchableChatbox {
         Map<String, Runnable> map = mapPins.mapChoices(entry.points, entry.points, () -> {
             shown = entry;
             updatePins();
-        }, text -> notice(labelArea, text), this::updateIfOpen);
+        }, text -> notice(labelArea, text));
         // In the bin, its one marker's key there.
         String binKey = DeletedMarkers.key(setKey(), entry.setEntry, entry.points.get(0));
         String what = set == null ? "ground marker" : "tile";
@@ -684,7 +685,7 @@ public class MarkerManager extends SearchableChatbox {
 
     @Override
     protected void close() {
-        mapPins.clear();
+        mapPins.close();
         iconNames.forget();
         super.close();
     }
@@ -812,7 +813,7 @@ public class MarkerManager extends SearchableChatbox {
     // The names of every world map drawing point, preferred first ("Overworld" for the surface; unnamed ones left out).
     private List<String> mapNames(WorldPoint point) {
         List<String> names = new ArrayList<>();
-        for (int map : Objects.requireNonNullElse(mapPins.mapsAt(point, this::mapChecked), List.<Integer>of())) {
+        for (int map : Objects.requireNonNullElse(mapPins.mapsAt(point), List.<Integer>of())) {
             String name = map == RegionNames.SURFACE_MAP ? "Overworld" : RegionNames.mapName(map);
             if (name != null) {
                 names.add(name);

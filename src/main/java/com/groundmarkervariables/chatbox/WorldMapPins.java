@@ -5,24 +5,27 @@ import com.groundmarkervariables.GroundMarkerVariablesConfig;
 import com.groundmarkervariables.markers.GroundMarkerPointData;
 import com.groundmarkervariables.markers.MarkerSet;
 import com.groundmarkervariables.markers.minify.MarkerMinifier;
-import com.groundmarkervariables.variables.support.RegionNames;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import net.runelite.api.Client;
+import net.runelite.api.IndexDataBase;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.Point;
 import net.runelite.api.coords.WorldPoint;
@@ -41,9 +44,10 @@ import net.runelite.client.util.Text;
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class WorldMapPins {
-    // The world map's list of maps, and its proc returning a coord's place in one map (-1 if none); unnamed in RuneLite.
-    private static final int WORLDMAP_LIST_ENUM = 1697;
-    private static final int FIND_COORD_IN_MAP_SCRIPT = 1715;
+    // The cache index and archive holding each world map's composite; Tutorial Island's isn't in the map's list.
+    private static final int TUTORIAL_ISLAND_MAP = 37;
+    private static final int WORLDMAP_INDEX = 19;
+    private static final int COMPOSITES = 1;
     private static final String RUNELITE_TILE_MAP = "https://runelite.net/tile/show/#";
     // Region Corners: regions around the tiles' marked, and the colors alternating between them.
     private static final int CORNER_REACH = 3;
@@ -56,6 +60,7 @@ public class WorldMapPins {
     private final WorldMapOverlay worldMapOverlay;
     private final GroundMarkerVariablesConfig config;
     private final MarkerMinifier markerMinifier;
+    private final ScheduledExecutorService executor;
     private final List<WorldMapPoint> pins = new ArrayList<>();
 
     // Our pins' own class, telling them apart from other world map points.
@@ -68,18 +73,21 @@ public class WorldMapPins {
     @Nullable
     @Getter
     private Object pinnedKey;
-    // The world maps drawing a region's plane (see mapsAt), by region << 2 | plane; the points still to check, and what runs once
-    // they are.
-    private final Map<Integer, List<Integer>> mapped = new HashMap<>();
+    // The world maps drawing a zone's plane (see mapsAt and key), kept while a chatbox is open (see close); the points still to
+    // check, and what runs once they are (both guarded by unchecked).
+    private final Map<Integer, List<Integer>> mapped = new ConcurrentHashMap<>();
     private final Map<Integer, WorldPoint> unchecked = new LinkedHashMap<>();
-    private final Set<Runnable> afterCheck = new LinkedHashSet<>();
+    // The open chatbox's reload, run once (client thread) as each batch of points is checked.
+    @Setter
+    @Nullable
+    private Runnable onChecked;
 
     // The Map submenu's choices for tiles (see SearchableChatbox#addSubmenu). On World Map, if they're on one: runs pin, then moves
     // the map to them if it's open (else notice says they're pinned). On RuneLite.net: browsed, there.
     public Map<String, Runnable> mapChoices(List<GroundMarkerPointData> tiles, List<GroundMarkerPointData> browsed, Runnable pin,
-        Consumer<String> notice, Runnable onChecked) {
+        Consumer<String> notice) {
         Map<String, Runnable> choices = new LinkedHashMap<>();
-        if (onAnyMap(tiles, onChecked)) {
+        if (onAnyMap(tiles)) {
             choices.put("On World Map", () -> {
                 pin.run();
                 if (mapOpen()) {
@@ -153,6 +161,13 @@ public class WorldMapPins {
         pinnedKey = null;
     }
 
+    // The chatbox closed: no pins, nothing to reload, and the maps found are forgotten.
+    public void close() {
+        clear();
+        onChecked = null;
+        mapped.clear();
+    }
+
     // tiles on runelite.net's tile map, which draws every area at its real coordinates (unlike the world map), each labeled
     // by its label's first line, as written. The tiles go after "#", so they stay in the browser.
     private void browse(List<GroundMarkerPointData> tiles) {
@@ -217,67 +232,88 @@ public class WorldMapPins {
     }
 
     // Whether any of tiles' regions is on some world map (see onAnyMap(tile)); checks them all, for moveTo().
-    private boolean onAnyMap(List<GroundMarkerPointData> tiles, Runnable onChecked) {
+    private boolean onAnyMap(List<GroundMarkerPointData> tiles) {
         boolean any = false;
         for (GroundMarkerPointData tile : tiles) {
-            any |= onAnyMap(tile, onChecked);
+            any |= onAnyMap(tile);
         }
         return any;
     }
 
+    // Its zone (8x8 tiles, what a map draws at the finest) and plane.
     private static int key(WorldPoint point) {
-        return point.getRegionID() << 2 | point.getPlane();
+        return (point.getX() >> 3) << 13 | (point.getY() >> 3) << 2 | point.getPlane();
     }
 
     // Whether tile's region is on some world map (not e.g. a raid's rooms); unknown is false (see mapAt).
-    private boolean onAnyMap(GroundMarkerPointData tile, Runnable onChecked) {
-        Integer map = mapAt(tile.worldPoint(), onChecked);
+    private boolean onAnyMap(GroundMarkerPointData tile) {
+        Integer map = mapAt(tile.worldPoint());
         return map != null && map >= 0;
     }
 
-    // The id of the world map drawing point's region and plane, any other map's before the surface's (RegionNames#SURFACE_MAP),
-    // -1 if none. Null until checked a tick later (it runs clientscripts, and this may be inside one), all at once, then
-    // onChecked runs.
+    // The id of the world map drawing point's zone and plane, any other map's before the surface's (RegionNames#SURFACE_MAP),
+    // -1 if none. Null until checked in the background, all at once, then onChecked runs.
     @Nullable
-    public Integer mapAt(WorldPoint point, Runnable onChecked) {
-        List<Integer> maps = mapsAt(point, onChecked);
+    public Integer mapAt(WorldPoint point) {
+        List<Integer> maps = mapsAt(point);
         return maps == null ? null : maps.isEmpty() ? -1 : maps.get(0);
     }
 
-    // Every world map drawing point's region and plane, as mapAt prefers them (the surface last); empty if none, null until
+    // Every world map drawing point's zone and plane, as mapAt prefers them (the surface last); empty if none, null until
     // checked.
     @Nullable
-    public List<Integer> mapsAt(WorldPoint point, Runnable onChecked) {
+    public List<Integer> mapsAt(WorldPoint point) {
         int key = key(point);
         List<Integer> maps = mapped.get(key);
         if (maps == null) {
-            if (unchecked.isEmpty()) {
-                clientThread.invokeLater(this::check);
+            synchronized (unchecked) {
+                if (unchecked.isEmpty()) {
+                    executor.execute(this::check);
+                }
+                unchecked.putIfAbsent(key, point);
             }
-            unchecked.putIfAbsent(key, point);
-            afterCheck.add(onChecked);
         }
         return maps;
     }
 
-    // worldmap_findcoordinmap over each map in its list, for each unchecked region.
+    // In the background: each map's composite, as the client's own lookup reads it: its map squares (whole regions), then
+    // zones, each its planes (lowest and count), source region x and y, a zone's x and y in it, and where the map draws it.
     private void check() {
-        unchecked.forEach((key, point) -> {
-            List<Integer> found = new ArrayList<>();
-            for (int map : client.getEnum(WORLDMAP_LIST_ENUM).getIntVals()) {
-                client.runScript(FIND_COORD_IN_MAP_SCRIPT, map, coord(point));
-                if (client.getIntStack()[0] != -1) {
-                    found.add(map);
+        Map<Integer, WorldPoint> points;
+        synchronized (unchecked) {
+            points = new HashMap<>(unchecked);
+            unchecked.clear();
+        }
+        Map<Integer, List<Integer>> found = new HashMap<>();
+        points.keySet().forEach(key -> found.put(key, new ArrayList<>()));
+        IndexDataBase index = client.getIndex(WORLDMAP_INDEX);
+        int[] maps = index.getFileIds(COMPOSITES);
+        // The surface (0) last. No map draws a zone twice.
+        for (int i = maps.length - 1; i >= 0; i--) {
+            int map = maps[i];
+            byte[] data = map == TUTORIAL_ISLAND_MAP ? null : index.loadData(COMPOSITES, map);
+            ByteBuffer in = ByteBuffer.wrap(data != null ? data : new byte[4]);
+            for (int zones = 0; zones < 2; zones++) {
+                for (int n = in.getShort(); n > 0; n--) {
+                    in.get();
+                    int min = in.get(), levels = in.get(), x = in.getShort(), y = in.getShort();
+                    int zone = zones > 0 ? in.getShort() : -1;
+                    in.position(in.position() + 4 + zones * 2);
+                    points.forEach((key, point) -> {
+                        if (point.getPlane() >= min && point.getPlane() < min + levels && point.getX() >> 6 == x && point.getY() >> 6 == y
+                            && (zone < 0 || zone == ((point.getX() >> 3 & 7) << 8 | point.getY() >> 3 & 7))) {
+                            found.get(key).add(map);
+                        }
+                    });
                 }
             }
-            // The surface last.
-            found.sort(Comparator.comparing(map -> map == RegionNames.SURFACE_MAP));
-            mapped.put(key, found);
+        }
+        mapped.putAll(found);
+        clientThread.invoke(() -> {
+            if (onChecked != null) {
+                onChecked.run();
+            }
         });
-        unchecked.clear();
-        List<Runnable> waiting = new ArrayList<>(afterCheck);
-        afterCheck.clear();
-        waiting.forEach(Runnable::run);
     }
 
     // A clientscript coord: plane, x and y packed.

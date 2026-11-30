@@ -123,6 +123,7 @@ public class MarkerSetManager extends SearchableChatbox {
     @Override
     protected void open() {
         markerSets.setListener(this::updateIfOpen);
+        mapPins.setOnChecked(this::updateIfOpen);
         markerSets.checkForUpdates(false);
         update();
     }
@@ -130,7 +131,7 @@ public class MarkerSetManager extends SearchableChatbox {
     @Override
     protected void close() {
         markerSets.setListener(null);
-        mapPins.clear();
+        mapPins.close();
         super.close();
     }
 
@@ -488,8 +489,7 @@ public class MarkerSetManager extends SearchableChatbox {
     // Map (see WorldMapPins#mapChoices): all set's tiles pinned (each named by its entry) or on RuneLite.net, the open
     // world map moved to tiles.
     private void addShowOnMap(Widget widget, List<Runnable> actions, MarkerSet set, List<GroundMarkerPointData> tiles, Rectangle labelArea) {
-        addSubmenu(widget, actions, "Map", mapPins.mapChoices(tiles, titledTiles(set), () -> mapPins.pin(set), text -> notice(labelArea, text),
-            this::updateIfOpen));
+        addSubmenu(widget, actions, "Map", mapPins.mapChoices(tiles, titledTiles(set), () -> mapPins.pin(set), text -> notice(labelArea, text)));
     }
 
     // set's tiles, each labeled by its entry's title if it has one, for RuneLite.net.
