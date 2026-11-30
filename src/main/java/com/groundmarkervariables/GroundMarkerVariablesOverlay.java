@@ -1,6 +1,7 @@
 package com.groundmarkervariables;
 
 import com.google.common.cache.CacheBuilder;
+import com.groundmarkervariables.graphics.BackgroundShader;
 import com.groundmarkervariables.graphics.GroundImageRenderer;
 import com.groundmarkervariables.graphics.GroundModelRenderer;
 import com.groundmarkervariables.graphics.ItemModels;
@@ -51,7 +52,6 @@ import com.groundmarkervariables.variables.meta.TextAlign;
 import com.groundmarkervariables.variables.support.Emojis;
 import com.groundmarkervariables.variables.support.NamedColors;
 import net.runelite.api.Client;
-import net.runelite.api.Model;
 import net.runelite.api.Perspective;
 import net.runelite.api.Point;
 import net.runelite.api.WorldView;
@@ -182,11 +182,12 @@ public class GroundMarkerVariablesOverlay {
     private final GroundModelRenderer groundModelRenderer;
     private final ItemModels itemModels;
     private final GroundImageRenderer groundImageRenderer;
+    private final BackgroundShader shader;
 
     // On logout: every image and model cache, rebuilt as tiles draw again.
     public void clear() {
+        shader.clear();
         groundModelRenderer.clear();
-        itemModels.clear();
         npcImages.clear();
         groundImageRenderer.clear();
         emojis.clear();
@@ -207,7 +208,9 @@ public class GroundMarkerVariablesOverlay {
         // Parallax icons off: free the {ground} models, on the thread that draws them.
         if (!labels && !config.parallaxIcons()) {
             groundModelRenderer.clear();
-            itemModels.clear();
+        }
+        if (!labels) {
+            shader.newFrame();
         }
 
         Instant now = Instant.now();
@@ -378,12 +381,8 @@ public class GroundMarkerVariablesOverlay {
         boolean parallax = config.parallaxIcons();
         int lift = parallax ? GROUND_LIFT : 0;
         Polygon tile = shadow && parallax ? Perspective.getCanvasTilePoly(client, localPoint) : null;
-        if (shadow && (!parallax || tile != null)) {
-            groundImageRenderer.drawWithShadow(graphics, localPoint, plane, image, smooth, opacity, facing, offsetNorth, width, height, lift,
-                parallax ? -GROUND_SHADOW_DROP : 0, shift, tile);
-            return;
-        }
-        groundImageRenderer.draw(graphics, localPoint, plane, image, smooth, opacity, facing, offsetNorth, width, height, lift);
+        groundImageRenderer.draw(graphics, localPoint, plane, image, smooth, opacity, facing, offsetNorth, width, height, lift,
+            parallax ? -GROUND_SHADOW_DROP : 0, shadow && (!parallax || tile != null) ? shift : -1, tile);
     }
 
     // The text in a width x height box offsetNorth north of the tile's center, textScale local units per text px. Drawn
@@ -485,25 +484,15 @@ public class GroundMarkerVariablesOverlay {
     private boolean drawGroundModel(Graphics2D graphics, LocalPoint localPoint, int plane, Object icon, float opacity,
         int facing, double scale, double offsetNorth, Runnable onGround) {
         if (icon instanceof ItemIcon) {
-            ItemModels.Oriented item = itemModels.model(itemManager.canonicalize(((ItemIcon) icon).id));
-            if (item == null) {
-                return false;
-            }
-            groundModelRenderer.draw(graphics, localPoint, plane, item.model, item.x, item.y, item.z, opacity, facing, scale, offsetNorth,
-                onGround);
-            return true;
+            int id = itemManager.canonicalize(((ItemIcon) icon).id);
+            return groundModelRenderer.draw(graphics, localPoint, plane, "item" + id, () -> itemModels.model(id), opacity, facing, scale,
+                offsetNorth, onGround);
         }
-
         if (icon instanceof NpcIcon) {
             NpcIcon npc = (NpcIcon) icon;
-            Model model = npcImages.model(npc.id, npc.head);
             // Turned as its image.
-            float[][] turned = npcImages.turned(npc.id, npc.head);
-            if (model != null && turned != null) {
-                groundModelRenderer.draw(graphics, localPoint, plane, model, turned[0], turned[1], turned[2], opacity, facing, scale,
-                    offsetNorth, onGround);
-                return true;
-            }
+            return groundModelRenderer.draw(graphics, localPoint, plane, (npc.head ? "head" : "npc") + npc.id, () -> npcImages.model(npc.id, npc.head),
+                opacity, facing, scale, offsetNorth, onGround);
         }
         return false;
     }
@@ -533,7 +522,7 @@ public class GroundMarkerVariablesOverlay {
         for (BufferedImage icon : icons) {
             int iconWidth = icon.getWidth() * height / icon.getHeight();
             // Emoji smooth, items and sprites as even pixel blocks.
-            BufferedImage source = smoothImages.contains(icon) ? icon : GroundImageRenderer.upscaled(icon, (int) Math.ceil(height / (double) icon.getHeight()));
+            BufferedImage source = smoothImages.contains(icon) ? icon : GroundImageRenderer.upscaled(null, icon, (int) Math.ceil(height / (double) icon.getHeight()));
             graphics.drawImage(source, x, 0, iconWidth, height, null);
             x += iconWidth + gap;
             // An item image still loading is drawn into later.

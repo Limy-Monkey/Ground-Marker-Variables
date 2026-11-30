@@ -1,6 +1,5 @@
 package com.groundmarkervariables.graphics;
 
-import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Polygon;
@@ -15,9 +14,11 @@ import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import lombok.RequiredArgsConstructor;
@@ -52,11 +53,9 @@ public class GroundModelRenderer {
 
     private final Client client;
     private final ModelColors modelColors;
-    // Keyed by the (cached) model.
-    private final Map<Model, Flat> flats = new IdentityHashMap<>();
-    // Shared by both passes of every model; client thread only.
-    private BufferedImage buffer;
-    private int[] bufferPixels;
+    private final BackgroundShader shader;
+    // By model key (see draw()): all that's kept of each model, none if it can't be built.
+    private final Map<String, Optional<Flat>> flats = new HashMap<>();
 
     // The model laid flat: each vertex's offset from the tile center and height, in local units, and per face to draw
     // (back to front) its color, three corner colors, and texture (-1 none) with corner u/v (0..1) and darkening.
@@ -69,6 +68,7 @@ public class GroundModelRenderer {
         private final Color[] colors;
         private final int[] corners;
         private final int[] textures;
+        private final ModelColors.TextureFill[] fills;
         private final float[] u;
         private final float[] v;
         private final float[] shade;
@@ -80,19 +80,16 @@ public class GroundModelRenderer {
     // E.g. with Parallax icons turned off.
     public void clear() {
         flats.clear();
-        buffer = null;
-        bufferPixels = null;
     }
 
-    // model's faces and colors, with its vertices turned to x, y, z (x right, y down, front toward -z). Shrunk by scale
-    // and moved offsetNorth local units north, in a frame turned facing degrees clockwise so the model's top faces that
-    // way. onGround runs once, between the faces under the ground and those over it.
-    public void draw(Graphics2D graphics, LocalPoint center, int plane, Model model, float[] x, float[] y, float[] z, float opacity,
+    // The model key names (built by model the first time, then kept laid flat until clear()). Shrunk by scale and moved
+    // offsetNorth local units north, in a frame turned facing degrees clockwise so the model's top faces that way.
+    // onGround runs once, between the faces under the ground and those over it. False, drawing nothing, if it has none.
+    public boolean draw(Graphics2D graphics, LocalPoint center, int plane, String key, Supplier<ItemModels.Oriented> model, float opacity,
         int facing, double scale, double offsetNorth, Runnable onGround) {
-        Flat flat = flats.computeIfAbsent(model, m -> layFlat(m, x, y, z));
+        Flat flat = flats.computeIfAbsent(key, k -> Optional.ofNullable(model.get()).map(this::layFlat)).orElse(null);
         if (flat == null) {
-            onGround.run();
-            return;
+            return false;
         }
 
         int vertexCount = flat.east.length;
@@ -119,22 +116,54 @@ public class GroundModelRenderer {
         Rectangle bounds = tile == null ? null : GroundImageRenderer.onCanvas(client, area, 1);
         if (bounds == null) {
             onGround.run();
-            return;
+            return true;
         }
         int samples = Math.max(bounds.width, bounds.height) > SUPERSAMPLE_MIN_SIZE ? SUPERSAMPLE : 1;
-        drawPass(graphics, flat, sx, sy, visible, bounds, samples, true, tile, opacity);
+        // Textures still loading are asked for again, here on the client thread.
+        for (int i = 0; i < flat.fills.length; i++) {
+            if (flat.textures[i] >= 0 && flat.fills[i] == null) {
+                flat.fills[i] = modelColors.textureFill(flat.textures[i]);
+            }
+        }
+        // Shaded in the background (see BackgroundShader): under the ground, then over it. Supersampled, both passes go
+        // through the spare big image and are scaled down there too, so the client thread only copies them.
+        int cycle = client.getGameCycle();
+        BufferedImage[] images = shader.shaded(List.of(key, center), spare -> {
+            BufferedImage[] out = new BufferedImage[3];
+            for (int pass = 0; pass < 2; pass++) {
+                BufferedImage target = BackgroundShader.blank(samples > 1 ? spare[2] : spare[pass], bounds.width * samples, bounds.height * samples);
+                if (samples > 1) {
+                    spare[2] = out[2] = target;
+                }
+                if (shade(target, flat, sx, sy, visible, bounds, samples, pass == 0, cycle)) {
+                    out[pass] = samples > 1 ? smaller(spare[pass], target, bounds) : target;
+                }
+            }
+            return out;
+        });
+        BackgroundShader.blit(graphics, images[0], bounds, tile, opacity);
         onGround.run();
-        drawPass(graphics, flat, sx, sy, visible, bounds, samples, false, null, opacity);
+        BackgroundShader.blit(graphics, images[1], bounds, null, opacity);
+        return true;
     }
 
-    // The faces with a corner under the ground, or the rest, shaded into the buffer at samples times the size, then drawn
-    // once (clipped to clip if any), scaled down so edges come out smooth.
-    private void drawPass(Graphics2D graphics, Flat flat, int[] sx, int[] sy, boolean[] visible, Rectangle bounds, int samples,
-        boolean underground, @Nullable Shape clip, float opacity) {
-        int width = bounds.width * samples, height = bounds.height * samples;
-        int[] pixels = buffer(width, height);
-        int stride = buffer.getWidth();
-        int cycle = client.getGameCycle();
+    // big (samples times bounds, smoothly) scaled down to bounds, into spare when it fits. Any thread.
+    private static BufferedImage smaller(@Nullable BufferedImage spare, BufferedImage big, Rectangle bounds) {
+        BufferedImage out = BackgroundShader.blank(spare, bounds.width, bounds.height);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(big, 0, 0, bounds.width, bounds.height, null);
+        g.dispose();
+        return out;
+    }
+
+    // The faces with a corner under the ground, or the rest, shaded into buffer (blank, samples times bounds, scaled down
+    // after so edges come out smooth); false if none. Any thread.
+    private static boolean shade(BufferedImage buffer, Flat flat, int[] sx, int[] sy, boolean[] visible, Rectangle bounds,
+        int samples, boolean underground, int cycle) {
+        int width = buffer.getWidth(), height = buffer.getHeight();
+        int[] pixels = ((DataBufferInt) buffer.getRaster().getDataBuffer()).getData();
+        int stride = width;
         Polygon triangle = new Polygon(new int[3], new int[3], 3);
         Graphics2D textured = null;
         boolean drawn = false;
@@ -181,36 +210,7 @@ public class GroundModelRenderer {
         if (textured != null) {
             textured.dispose();
         }
-        if (!drawn) {
-            return;
-        }
-
-        Graphics2D g = (Graphics2D) graphics.create();
-        if (clip != null) {
-            g.clip(clip);
-        }
-        if (opacity < 1f) {
-            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, opacity));
-        }
-        if (samples > 1) {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        }
-        g.drawImage(buffer, bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height, 0, 0, width, height, null);
-        g.dispose();
-    }
-
-    // The shared buffer's pixels, grown if needed and cleared over width x height.
-    private int[] buffer(int width, int height) {
-        BufferedImage grown = GroundImageRenderer.grown(buffer, width, height, BufferedImage.TYPE_INT_ARGB_PRE);
-        if (grown != buffer) {
-            buffer = grown;
-            bufferPixels = ((DataBufferInt) buffer.getRaster().getDataBuffer()).getData();
-        }
-        int stride = buffer.getWidth();
-        for (int row = 0; row < height; row++) {
-            Arrays.fill(bufferPixels, row * stride, row * stride + width, 0);
-        }
-        return bufferPixels;
+        return drawn;
     }
 
     // A triangle's corner colors (0xRRGGBB) blended across it, as the game shades models, over the pixels whose centers
@@ -291,8 +291,8 @@ public class GroundModelRenderer {
     }
 
     // The face's texture, scrolled to this game cycle and darkened by its lighting. False if it can't be drawn.
-    private boolean drawTextured(Graphics2D graphics, Flat flat, int i, Polygon triangle, int cycle) {
-        ModelColors.TextureFill fill = modelColors.textureFill(flat.textures[i]);
+    private static boolean drawTextured(Graphics2D graphics, Flat flat, int i, Polygon triangle, int cycle) {
+        ModelColors.TextureFill fill = flat.fills[i];
         if (fill == null) {
             return false;
         }
@@ -395,7 +395,9 @@ public class GroundModelRenderer {
 
     // Laid face up: x stays east, up (-y) becomes north, the front (-z) faces the sky.
     @Nullable
-    private Flat layFlat(Model model, float[] vx, float[] vy, float[] vz) {
+    private Flat layFlat(ItemModels.Oriented oriented) {
+        Model model = oriented.model;
+        float[] vx = oriented.turned[0], vy = oriented.turned[1], vz = oriented.turned[2];
         int vertexCount = model.getVerticesCount();
         int faceCount = model.getFaceCount();
         int[] f1 = model.getFaceIndices1(), f2 = model.getFaceIndices2(), f3 = model.getFaceIndices3();
@@ -416,6 +418,8 @@ public class GroundModelRenderer {
         Color[] colors = new Color[count];
         int[] corners = new int[count * 3];
         int[] textures = new int[count];
+        // Looked up on the client thread for shade() (see draw()).
+        ModelColors.TextureFill[] fills = new ModelColors.TextureFill[count];
         float[] u = new float[count * 3], v = new float[count * 3], shade = new float[count];
         float[] uv = new float[6];
         for (int i = 0; i < count; i++) {
@@ -444,7 +448,7 @@ public class GroundModelRenderer {
             north[i] = (int) Math.round((-vy[i] - centerUp) * scale);
             height[i] = (int) Math.round((-vz[i] - ground) * depthScale);
         }
-        return new Flat(east, north, height, faces, colors, corners, textures, u, v, shade, f1, f2, f3);
+        return new Flat(east, north, height, faces, colors, corners, textures, fills, u, v, shade, f1, f2, f3);
     }
 
     // The face's corner u/v into uv, mapped as the game does from its texture triangle P, M, N (its own corners, or one

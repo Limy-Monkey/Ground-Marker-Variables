@@ -1,9 +1,7 @@
 package com.groundmarkervariables.graphics;
 
-import com.google.common.cache.CacheBuilder;
 import java.awt.AlphaComposite;
 import java.awt.Color;
-import java.awt.Composite;
 import java.awt.Graphics2D;
 import java.awt.Polygon;
 import java.awt.Rectangle;
@@ -11,7 +9,7 @@ import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import javax.annotation.Nullable;
@@ -35,23 +33,14 @@ public class GroundImageRenderer {
     private static final int MAX_UPSCALE = 8;
     // Pixels per local unit along a shadow's shift is measured across this many local units.
     private static final int SHIFT_PROBE = 64;
-    // Keyed by the (already cached) source image, then factor. Weak keys, by identity.
-    private static final Map<BufferedImage, Map<Integer, BufferedImage>> UPSCALED =
-        CacheBuilder.newBuilder().weakKeys().<BufferedImage, Map<Integer, BufferedImage>>build().asMap();
     // Keyed by the (already cached) emoji image, icon row or text image; weak, as text images come and go.
     private static final Map<BufferedImage, BufferedImage> PADDED = new WeakHashMap<>();
 
     private final Client client;
-    // Cells are drawn here with Src, so overlaps overwrite rather than double up, then blended once.
-    private BufferedImage buffer;
-    // A black copy of buffer, for a shadow.
-    private BufferedImage shadowBuffer;
+    private final BackgroundShader shader;
 
     public void clear() {
-        UPSCALED.clear();
         PADDED.clear();
-        buffer = null;
-        shadowBuffer = null;
     }
 
     // center moved east and north local units in a frame turned facing degrees clockwise (its north toward facing).
@@ -88,71 +77,12 @@ public class GroundImageRenderer {
     }
 
     // Fitted in a width x height box offsetNorth north of center, top toward facing, lift over the ground. smooth: emoji;
-    // otherwise upscaled into even pixel blocks (items, sprites).
-    public void draw(Graphics2D graphics, LocalPoint center, int plane, BufferedImage image, boolean smooth, float opacity,
-        int facing, double offsetNorth, double width, double height, int lift) {
-        Rectangle bounds = render(center, plane, image, smooth, facing, offsetNorth, width, height, lift);
-        if (bounds != null) {
-            blit(graphics, buffer, bounds.x, bounds.y, bounds, opacity);
-        }
-    }
-
-    // As above, over a black copy of it: at shadowLift instead, moved shift image px right and down (turned with the
-    // image), and drawn only inside shadowClip (null: anywhere). Rendered once, the shadow made from it.
-    public void drawWithShadow(Graphics2D graphics, LocalPoint center, int plane, BufferedImage image, boolean smooth, float opacity,
-        int facing, double offsetNorth, double width, double height, int lift, int shadowLift, int shift, @Nullable Shape shadowClip) {
-        Rectangle bounds = render(center, plane, image, smooth, facing, offsetNorth, width, height, lift);
-        if (bounds == null) {
-            return;
-        }
-
-        // The image's center at each height; the shift (local units) as screen px, measured across SHIFT_PROBE units.
-        double shiftUnits = shift * Math.min(width / image.getWidth(), height / image.getHeight());
-        LocalPoint at = turned(center, 0, offsetNorth, facing);
-        Point from = Perspective.localToCanvas(client, at, plane, lift);
-        Point to = Perspective.localToCanvas(client, at, plane, shadowLift);
-        Point probe = Perspective.localToCanvas(client, turned(center, SHIFT_PROBE, offsetNorth - SHIFT_PROBE, facing), plane, shadowLift);
-        if (from != null && to != null && probe != null) {
-            double perUnit = shiftUnits / SHIFT_PROBE;
-            int dx = to.getX() - from.getX() + (int) Math.round((probe.getX() - to.getX()) * perUnit);
-            int dy = to.getY() - from.getY() + (int) Math.round((probe.getY() - to.getY()) * perUnit);
-            Graphics2D shadowGraphics = (Graphics2D) graphics.create();
-            if (shadowClip != null) {
-                shadowGraphics.clip(shadowClip);
-            }
-            blit(shadowGraphics, blackened(bounds), bounds.x + dx, bounds.y + dy, bounds, opacity);
-            shadowGraphics.dispose();
-        }
-        blit(graphics, buffer, bounds.x, bounds.y, bounds, opacity);
-    }
-
-    // source's top-left bounds-sized area drawn at x, y.
-    private static void blit(Graphics2D graphics, BufferedImage source, int x, int y, Rectangle bounds, float opacity) {
-        Composite original = graphics.getComposite();
-        if (opacity < 1f) {
-            graphics.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, opacity));
-        }
-        graphics.drawImage(source, x, y, x + bounds.width, y + bounds.height, 0, 0, bounds.width, bounds.height, null);
-        graphics.setComposite(original);
-    }
-
-    // A black copy (alpha kept) of buffer's bounds-sized area, in shadowBuffer.
-    private BufferedImage blackened(Rectangle bounds) {
-        shadowBuffer = grown(shadowBuffer, bounds.width, bounds.height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = shadowBuffer.createGraphics();
-        g.setComposite(AlphaComposite.Src);
-        g.drawImage(buffer, 0, 0, bounds.width, bounds.height, 0, 0, bounds.width, bounds.height, null);
-        g.setComposite(AlphaComposite.SrcIn);
-        g.setColor(Color.BLACK);
-        g.fillRect(0, 0, bounds.width, bounds.height);
-        g.dispose();
-        return shadowBuffer;
-    }
-
-    // image projected into buffer (its top-left at the returned screen bounds); null if off screen.
-    @Nullable
-    private Rectangle render(LocalPoint center, int plane, BufferedImage image, boolean smooth, int facing, double offsetNorth,
-        double width, double height, int lift) {
+    // otherwise upscaled into even pixel blocks (items, sprites). Unless shift is -1, over a black copy of it at shadowLift,
+    // moved shift image px right and down (turned with the image), drawn only inside shadowClip (null: anywhere).
+    // Projected here, its cells drawn in the background (see BackgroundShader), kept apart by tile, lift and shift's sign
+    // (none, icons, text), not size: text changing size shows the last until the new one's drawn, rather than nothing.
+    public void draw(Graphics2D graphics, LocalPoint center, int plane, BufferedImage image, boolean smooth, float opacity, int facing,
+        double offsetNorth, double width, double height, int lift, int shadowLift, int shift, @Nullable Shape shadowClip) {
         double scale = Math.min(width / image.getWidth(), height / image.getHeight());
         // Smooth sampling stops hard at the image's edge, so pixels touching it would end in a straight cut; a
         // transparent border lets them fade out like any other edge.
@@ -177,19 +107,56 @@ public class GroundImageRenderer {
 
         Rectangle bounds = onCanvas(client, area, 2);
         if (bounds == null) {
-            return null;
+            return;
         }
 
-        // Blown up so each source pixel spans a few screen pixels, then sampled smoothly: crisp, even pixels.
-        if (!smooth) {
-            Rectangle extent = area.getBounds();
-            int onScreen = Math.max(extent.width, extent.height);
-            int factor = Math.max(1, Math.min(MAX_UPSCALE, (int) Math.ceil(onScreen / (double) Math.max(image.getWidth(), image.getHeight()))));
-            image = upscaled(image, factor);
+        // Blown up (in the background, into the job's spare) so each source pixel spans a few screen pixels, then sampled
+        // smoothly: crisp, even pixels.
+        Rectangle extent = area.getBounds();
+        int factor = smooth ? 1 : Math.max(1, Math.min(MAX_UPSCALE,
+            (int) Math.ceil(Math.max(extent.width, extent.height) / (double) Math.max(image.getWidth(), image.getHeight()))));
+        BufferedImage source = image;
+        BufferedImage[] shaded = shader.shaded(List.of(center, lift, Integer.signum(shift)), spare -> {
+            BufferedImage big = upscaled(spare[2], source, factor);
+            BufferedImage out = cells(spare[0], big, corners, bounds);
+            // Only a copy is kept for reuse, never source itself.
+            return new BufferedImage[]{out, shift >= 0 ? blackened(spare[1], out) : null, big == source ? null : big};
+        });
+        // The shadow where the image goes, moved: its shift (local units) as screen px, measured across SHIFT_PROBE units.
+        if (shift >= 0 && shaded[1] != null) {
+            LocalPoint at = turned(center, 0, offsetNorth, facing);
+            Point from = Perspective.localToCanvas(client, at, plane, lift);
+            Point to = Perspective.localToCanvas(client, at, plane, shadowLift);
+            Point probe = Perspective.localToCanvas(client, turned(center, SHIFT_PROBE, offsetNorth - SHIFT_PROBE, facing), plane, shadowLift);
+            if (from != null && to != null && probe != null) {
+                double perUnit = shift * scale / SHIFT_PROBE;
+                BackgroundShader.blit(graphics, shaded[1], new Rectangle(bounds.x + to.getX() - from.getX() + (int) Math.round((probe.getX() - to.getX()) * perUnit),
+                    bounds.y + to.getY() - from.getY() + (int) Math.round((probe.getY() - to.getY()) * perUnit), bounds.width, bounds.height), shadowClip, opacity);
+            }
         }
+        BackgroundShader.blit(graphics, shaded[0], bounds, null, opacity);
+    }
 
-        Graphics2D bg = buffer(bounds.width, bounds.height);
-        bg.translate(-bounds.x, -bounds.y);
+    // A black copy (alpha kept) of image, into spare when it fits. Any thread.
+    private static BufferedImage blackened(@Nullable BufferedImage spare, BufferedImage image) {
+        BufferedImage black = BackgroundShader.blank(spare, image.getWidth(), image.getHeight());
+        Graphics2D g = black.createGraphics();
+        g.drawImage(image, 0, 0, null);
+        g.setComposite(AlphaComposite.SrcIn);
+        g.setColor(Color.BLACK);
+        g.fillRect(0, 0, image.getWidth(), image.getHeight());
+        g.dispose();
+        return black;
+    }
+
+    // image's cells onto their projected corners, into spare when it fits. With Src, so overlaps overwrite rather than
+    // double up. Any thread.
+    private static BufferedImage cells(@Nullable BufferedImage spare, BufferedImage image, Point[][] corners, Rectangle bounds) {
+        BufferedImage out = BackgroundShader.blank(spare, bounds.width, bounds.height);
+        Graphics2D g = out.createGraphics();
+        g.setComposite(AlphaComposite.Src);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.translate(-bounds.x, -bounds.y);
         double cellW = image.getWidth() / (double) CELLS;
         double cellH = image.getHeight() / (double) CELLS;
         for (int row = 0; row < CELLS; row++) {
@@ -198,29 +165,11 @@ public class GroundImageRenderer {
                 if (nw == null || ne == null || sw == null || se == null) {
                     continue;
                 }
-                drawCell(bg, image, col * cellW, row * cellH, cellW, cellH, nw, ne, sw);
+                drawCell(g, image, col * cellW, row * cellH, cellW, cellH, nw, ne, sw);
             }
         }
-        bg.dispose();
-        return bounds;
-    }
-
-    // The shared buffer, grown if needed and cleared over the area used.
-    private Graphics2D buffer(int width, int height) {
-        buffer = grown(buffer, width, height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D bg = buffer.createGraphics();
-        bg.setComposite(AlphaComposite.Clear);
-        bg.fillRect(0, 0, width, height);
-        bg.setComposite(AlphaComposite.Src);
-        bg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        return bg;
-    }
-
-    // image if it already holds width x height, else a new one (of type) that does, and is at least as large. Also
-    // GroundModelRenderer's.
-    static BufferedImage grown(@Nullable BufferedImage image, int width, int height, int type) {
-        return image != null && image.getWidth() >= width && image.getHeight() >= height ? image
-            : new BufferedImage(Math.max(width, image == null ? 0 : image.getWidth()), Math.max(height, image == null ? 0 : image.getHeight()), type);
+        g.dispose();
+        return out;
     }
 
     // image with a 1px transparent border, cached per image.
@@ -234,24 +183,16 @@ public class GroundImageRenderer {
         });
     }
 
-    // image blown up factor times with nearest-neighbour, cached per image and factor.
-    public static BufferedImage upscaled(BufferedImage image, int factor) {
+    // image blown up factor times with nearest-neighbour, into spare when it fits; image itself if factor is 1. Not kept.
+    public static BufferedImage upscaled(@Nullable BufferedImage spare, BufferedImage image, int factor) {
         if (factor <= 1) {
             return image;
         }
-
-        Map<Integer, BufferedImage> byFactor = UPSCALED.get(image);
-        BufferedImage scaled = byFactor == null ? null : byFactor.get(factor);
-        if (scaled == null) {
-            scaled = new BufferedImage(image.getWidth() * factor, image.getHeight() * factor, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = scaled.createGraphics();
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            g.drawImage(image, 0, 0, scaled.getWidth(), scaled.getHeight(), null);
-            g.dispose();
-            // An item image still loading is drawn into later.
-            LoadingImages.whenLoaded(image, () -> UPSCALED.remove(image));
-            UPSCALED.computeIfAbsent(image, i -> new HashMap<>()).put(factor, scaled);
-        }
+        BufferedImage scaled = BackgroundShader.blank(spare, image.getWidth() * factor, image.getHeight() * factor);
+        Graphics2D g = scaled.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.drawImage(image, 0, 0, scaled.getWidth(), scaled.getHeight(), null);
+        g.dispose();
         return scaled;
     }
 

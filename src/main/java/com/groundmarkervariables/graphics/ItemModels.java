@@ -1,12 +1,8 @@
 package com.groundmarkervariables.graphics;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
-import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import javax.inject.Singleton;
 import net.runelite.api.Client;
@@ -15,7 +11,7 @@ import net.runelite.api.Model;
 import net.runelite.api.ModelData;
 
 // {ground}<item=ID>: the item's inventory model, lit and recolored as in game. Equippable items lie as when dropped,
-// others as their inventory icon. Client thread only; cached per item.
+// others as their inventory icon. Client thread only; not kept (GroundModelRenderer keeps what it needs).
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class ItemModels {
@@ -28,29 +24,16 @@ public class ItemModels {
     private static final double ANGLE_UNIT = Math.PI * 2 / 2048;
 
     private final Client client;
-    private final Map<Integer, Optional<Oriented>> models = new HashMap<>();
 
-    // A lit model and its turned vertices: x right, y down, front toward -z.
-    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+    // A lit model and its turned vertices {x right, y down, front toward -z}.
+    @RequiredArgsConstructor
     public static final class Oriented {
-        public final Model model;
-        public final float[] x;
-        public final float[] y;
-        public final float[] z;
-    }
-
-    // E.g. with Parallax icons turned off.
-    public void clear() {
-        models.clear();
+        final Model model;
+        final float[][] turned;
     }
 
     @Nullable
     public Oriented model(int itemId) {
-        return models.computeIfAbsent(itemId, id -> Optional.ofNullable(build(id))).orElse(null);
-    }
-
-    @Nullable
-    private Oriented build(int itemId) {
         ItemComposition item = client.getItemDefinition(itemId);
         if (item == null || item.getInventoryModel() <= 0) {
             return null;
@@ -72,9 +55,8 @@ public class ItemModels {
 
         // As dropped: the model as built (y down, z north), pitched a quarter turn so laying it flat keeps east, north and up.
         // Else as the inventory icon.
-        float[][] turned = equippable(item) ? turned(model, 0, 0, Math.PI / 2)
-            : turned(model, item.getYan2d() * ANGLE_UNIT, item.getZan2d() * ANGLE_UNIT, item.getXan2d() * ANGLE_UNIT);
-        return new Oriented(model, turned[0], turned[1], turned[2]);
+        return new Oriented(model, equippable(item) ? turned(model, 0, 0, Math.PI / 2)
+            : turned(model, item.getYan2d() * ANGLE_UNIT, item.getZan2d() * ANGLE_UNIT, item.getXan2d() * ANGLE_UNIT));
     }
 
     // model's vertices turned by yaw (around y), roll (around z), then pitch (around x): {x, y, z}. Also NpcImages'.

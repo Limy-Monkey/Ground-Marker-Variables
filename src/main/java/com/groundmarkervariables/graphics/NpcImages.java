@@ -7,7 +7,6 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,8 +19,8 @@ import net.runelite.api.Model;
 import net.runelite.api.ModelData;
 import net.runelite.api.NPCComposition;
 
-// <npc=ID[,head]>: the NPC's model (or chathead) drawn into a flat-shaded image. Its model is also used on {ground}
-// (GroundModelRenderer). Client thread only; cached per NPC.
+// <npc=ID[,head]>: the NPC's model (or chathead) drawn into a flat-shaded image, cached per NPC until a chatbox closes.
+// Its model is also used on {ground} (GroundModelRenderer keeps what it needs). Client thread only.
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class NpcImages {
@@ -37,33 +36,26 @@ public class NpcImages {
     private final Client client;
     private final ModelColors modelColors;
     private final Map<String, Optional<BufferedImage>> images = new HashMap<>();
-    private final Map<String, Optional<Model>> models = new HashMap<>();
-    private final Map<Model, float[][]> turnedVertices = new IdentityHashMap<>();
 
+    // A chatbox closed, or logged out: labels draw theirs again.
     public void clear() {
-        clearImages();
-        models.clear();
-        turnedVertices.clear();
-    }
-
-    // A chatbox closed: its lists' icons go, and labels draw theirs again.
-    public void clearImages() {
         images.clear();
     }
 
-    // Only the image is kept: the model and its turned vertices only stay for {ground} (see model()).
     @Nullable
     public BufferedImage image(int npcId, boolean head) {
         return images.computeIfAbsent(npcId + (head ? ",head" : ""), k -> {
-            Model model = models.containsKey(k) ? models.get(k).orElse(null) : build(npcId, head);
-            return Optional.ofNullable(model == null ? null : draw(model, turned(model, head)));
+            ItemModels.Oriented model = model(npcId, head);
+            return Optional.ofNullable(model == null ? null : draw(model.model, model.turned));
         }).orElse(null);
     }
 
-    // Lit and recolored as the NPC is.
+    // Lit and recolored as the NPC is, turned as its image.
     @Nullable
-    public Model model(int npcId, boolean head) {
-        return models.computeIfAbsent(npcId + (head ? ",head" : ""), k -> Optional.ofNullable(build(npcId, head))).orElse(null);
+    public ItemModels.Oriented model(int npcId, boolean head) {
+        Model model = build(npcId, head);
+        return model == null ? null : new ItemModels.Oriented(model, ItemModels.turned(model, head ? HEAD_YAW : BODY_YAW, 0,
+            head ? HEAD_PITCH : BODY_PITCH));
     }
 
     @Nullable
@@ -91,17 +83,6 @@ public class NpcImages {
         ModelData merged = client.mergeModels(parts.toArray(new ModelData[0])).cloneColors();
         ModelColors.recolor(merged, npc.getColorToReplace(), npc.getColorToReplaceWith());
         return merged.light();
-    }
-
-    // Vertices turned to the image's three-quarter view, {x right, y down, z away}; shared with {ground}.
-    @Nullable
-    public float[][] turned(int npcId, boolean head) {
-        Model model = model(npcId, head);
-        return model == null ? null : turnedVertices.computeIfAbsent(model, m -> turned(m, head));
-    }
-
-    private static float[][] turned(Model model, boolean head) {
-        return ItemModels.turned(model, head ? HEAD_YAW : BODY_YAW, 0, head ? HEAD_PITCH : BODY_PITCH);
     }
 
     // Orthographic: x right, y down (as the model's own y), viewed from the south looking north.
