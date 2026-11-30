@@ -7,7 +7,6 @@ import com.groundmarkervariables.variables.label.ConditionalVariable;
 import com.groundmarkervariables.variables.label.MathVariable;
 import com.groundmarkervariables.variables.label.MetronomeLabelVariable;
 import com.groundmarkervariables.variables.label.PartyLabelVariable;
-import com.groundmarkervariables.variables.meta.GroundGuard;
 import com.groundmarkervariables.variables.meta.TileMetaGuard;
 import com.groundmarkervariables.variables.support.Emojis;
 import com.groundmarkervariables.variables.support.NamedColors;
@@ -110,7 +109,7 @@ public class LabelResolver {
         }
 
         List<String> tileMeta = new ArrayList<>();
-        String guarded = TileMetaGuard.protect(GroundGuard.strip(expanded, this::isVariable), tileMeta, this::isVariable);
+        String guarded = TileMetaGuard.protect(TileMetaGuard.stripGround(expanded, this::isVariable), tileMeta, this::isVariable);
         return new PreparedLabel(guarded, tileMeta);
     }
 
