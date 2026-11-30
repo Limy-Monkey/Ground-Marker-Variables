@@ -41,17 +41,22 @@ public class NpcImages {
     private final Map<Model, float[][]> turnedVertices = new IdentityHashMap<>();
 
     public void clear() {
-        images.clear();
+        clearImages();
         models.clear();
         turnedVertices.clear();
     }
 
+    // A chatbox closed: its lists' icons go, and labels draw theirs again.
+    public void clearImages() {
+        images.clear();
+    }
+
+    // Only the image is kept: the model and its turned vertices only stay for {ground} (see model()).
     @Nullable
     public BufferedImage image(int npcId, boolean head) {
         return images.computeIfAbsent(npcId + (head ? ",head" : ""), k -> {
-            Model model = model(npcId, head);
-            float[][] turned = turned(npcId, head);
-            return Optional.ofNullable(model == null || turned == null ? null : draw(model, turned));
+            Model model = models.containsKey(k) ? models.get(k).orElse(null) : build(npcId, head);
+            return Optional.ofNullable(model == null ? null : draw(model, turned(model, head)));
         }).orElse(null);
     }
 
@@ -92,8 +97,11 @@ public class NpcImages {
     @Nullable
     public float[][] turned(int npcId, boolean head) {
         Model model = model(npcId, head);
-        return model == null ? null : turnedVertices.computeIfAbsent(model, m -> ItemModels.turned(m, head ? HEAD_YAW : BODY_YAW, 0,
-            head ? HEAD_PITCH : BODY_PITCH));
+        return model == null ? null : turnedVertices.computeIfAbsent(model, m -> turned(m, head));
+    }
+
+    private static float[][] turned(Model model, boolean head) {
+        return ItemModels.turned(model, head ? HEAD_YAW : BODY_YAW, 0, head ? HEAD_PITCH : BODY_PITCH);
     }
 
     // Orthographic: x right, y down (as the model's own y), viewed from the south looking north.

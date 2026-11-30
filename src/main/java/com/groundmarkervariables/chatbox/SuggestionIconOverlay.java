@@ -127,6 +127,7 @@ public class SuggestionIconOverlay extends Overlay {
         notice = null;
         scaled.clear();
         composed.clear();
+        npcImages.clearImages();
     }
 
     @Override

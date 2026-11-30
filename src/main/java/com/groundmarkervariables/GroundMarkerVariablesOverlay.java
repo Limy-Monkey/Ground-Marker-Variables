@@ -32,7 +32,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -176,8 +175,9 @@ public class GroundMarkerVariablesOverlay {
             return size() > MAX_GROUND_TEXTS;
         }
     };
-    // Emoji and NPC images (cached by Emojis/NpcImages), drawn smooth on the ground rather than as pixel blocks.
-    private final Set<BufferedImage> smoothImages = Collections.newSetFromMap(new IdentityHashMap<>());
+    // Emoji and NPC images (cached by Emojis/NpcImages), drawn smooth on the ground rather than as pixel blocks. Weak, as
+    // those caches drop them (BufferedImage equality is identity).
+    private final Set<BufferedImage> smoothImages = Collections.newSetFromMap(new WeakHashMap<>());
     private final NpcImages npcImages;
     private final GroundModelRenderer groundModelRenderer;
     private final ItemModels itemModels;
