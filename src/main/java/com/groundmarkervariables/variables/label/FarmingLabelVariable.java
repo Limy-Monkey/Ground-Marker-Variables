@@ -22,10 +22,12 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import lombok.RequiredArgsConstructor;
+import net.runelite.api.Client;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarbitID;
 
 // {farming [kinds, ...][ any][ countdown]} -> minutes until the patches are done (any: the first). Rich: a line per kind, or
-// with none, per kind growing or recently done.
+// with none, the farming contract then each kind growing or recently done.
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class FarmingLabelVariable implements LabelVariable {
     // How long done patches stay listed by bare {farming}.
@@ -33,6 +35,7 @@ public class FarmingLabelVariable implements LabelVariable {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE ", Locale.ENGLISH);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
 
+    private final Client client;
     private final FarmingPatches patches;
     private final RichText richText;
     private final Emojis emojis;
@@ -65,8 +68,13 @@ public class FarmingLabelVariable implements LabelVariable {
     @Override
     public String resolvePlain(Matcher matcher) {
         boolean any = flag(matcher, "any");
-        return shown(matcher).stream().map(name -> FarmingPatches.minutesLeft(patches.done(name, any))).filter(Objects::nonNull)
-            .min(Long::compare).map(String::valueOf).orElse(null);
+        return shown(matcher).stream().map(name -> claimable(name) ? Long.valueOf(0) : FarmingPatches.minutesLeft(patches.done(name, any)))
+            .filter(Objects::nonNull).min(Long::compare).map(String::valueOf).orElse(null);
+    }
+
+    // The contract complete, its reward not claimed yet: logged in only, as Time Tracking forgets it then.
+    private boolean claimable(String name) {
+        return FarmingPatches.CONTRACT.equalsIgnoreCase(name) && client.getVarbitValue(VarbitID.FARMGUILD_CONTRACT_COMPLETE) > 0;
     }
 
     // A line each of shown()'s, as a list unless just one is named.
@@ -78,10 +86,14 @@ public class FarmingLabelVariable implements LabelVariable {
         return lines.isEmpty() ? null : lines;
     }
 
-    // The patches named, or bare, each kind with a patch growing or done in the last RECENT.
+    // The patches named, or bare, the contract then each kind with a patch growing or done in the last RECENT.
     private List<String> shown(Matcher matcher) {
         List<String> named = named(matcher);
-        return !named.isEmpty() ? named : patches.active(Instant.now().getEpochSecond() - RECENT);
+        if (named.isEmpty()) {
+            named.add(FarmingPatches.CONTRACT);
+            named.addAll(patches.active(Instant.now().getEpochSecond() - RECENT));
+        }
+        return named;
     }
 
     // The patches named: the main argument, then those after commas.
@@ -99,23 +111,27 @@ public class FarmingLabelVariable implements LabelVariable {
     }
 
     // "Herbs: <crop> 1:05" (a day or more: d:hh:mm); in a list, "<crop> Herbs:\t<ETA, or with countdown the time left>\t<flags>".
-    // The crop is the patch's that decides the time.
+    // The crop is the patch's that decides the time. The contract's crop not planted yet: Plant; complete, a seed pack and
+    // Done; none, None.
     @Nullable
     private String rich(String name, boolean any, boolean list, boolean countdown) {
         long[] done = patches.done(name, any);
-        if (done == null) {
+        boolean contract = FarmingPatches.CONTRACT.equalsIgnoreCase(name);
+        if (done == null && !contract) {
             return null;
         }
         Long minutes = FarmingPatches.minutesLeft(done);
-        String left = minutes == null ? "Empty" : minutes == 0 ? "Ready" : list && !countdown ? eta(done[0])
+        String left = minutes == null ? contract ? "Plant" : "Empty" : minutes == 0 ? "Ready" : list && !countdown ? eta(done[0])
             : minutes >= 1440 ? String.format("%d:%02d:%02d", minutes / 1440, minutes / 60 % 24, minutes % 60)
             : String.format("%d:%02d", minutes / 60, minutes % 60);
         // As the patches are named, e.g. herbs -> Herbs.
         String title = patches.names().stream().filter(name::equalsIgnoreCase).findFirst().orElse(name);
-        String crop = done[1] > 0 ? "<item=" + done[1] + "> " : "";
-        String flags = attention(done);
-        return list ? crop + title + ":\\t" + richText.highlightValue(left) + (flags.isEmpty() ? "" : "\\t" + flags)
-            : title + ": " + crop + richText.highlightValue(left) + (flags.isEmpty() ? "" : " " + flags);
+        boolean claim = claimable(name);
+        String crop = claim ? "<item=" + ItemID.SEEDBOX + "> " : done != null && done[1] > 0 ? "<item=" + done[1] + "> " : "";
+        String value = richText.highlightValue(claim ? "Done" : done == null ? "None" : left);
+        String flags = done == null || claim ? "" : attention(done);
+        return list ? crop + title + ":\\t" + value + (flags.isEmpty() ? "" : "\\t" + flags)
+            : title + ": " + crop + value + (flags.isEmpty() ? "" : " " + flags);
     }
 
     // When, local time, as {time} writes it: "3:05 pm", with the day if not today ("Thu 3:05 pm").

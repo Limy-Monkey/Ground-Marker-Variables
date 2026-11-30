@@ -21,6 +21,9 @@ import net.runelite.client.config.ConfigManager;
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class FarmingPatches {
     private static final String GROUP = "timetracking";
+    // {farming contract}: the Farming Guild's patches growing the contract's crop.
+    public static final String CONTRACT = "Contract";
+    private static final String GUILD = "Farming Guild";
     // Our own key, per account, for when a patch finished (see predict).
     private static final String FINISHED = "farmingDone.";
     // predict()'s for a patch with nothing growing.
@@ -45,17 +48,20 @@ public class FarmingPatches {
         return data;
     }
 
-    // Each kind (e.g. Herbs), then each farm's (e.g. Catherby Herbs).
+    // The contract, each kind (e.g. Herbs), then each farm's (e.g. Catherby Herbs), but for a farm named as its kind (Seaweed).
     public Set<String> names() {
-        Set<String> names = new LinkedHashSet<>(data().types.keySet());
-        data().patches.forEach(patch -> names.add(patch.get(0) + " " + patch.get(2)));
+        Set<String> names = new LinkedHashSet<>(List.of(CONTRACT));
+        names.addAll(data().types.keySet());
+        data().patches.stream().filter(patch -> !patch.get(0).equals(patch.get(2))).forEach(patch -> names.add(patch.get(0) + " " + patch.get(2)));
         return names;
     }
 
     // {when name's patches are done (any: the first; -1 none growing), crop (once done, the last to finish's), diseased,
-    // dead, a diseased one, a dead one (see patchName)}; null if Time Tracking hasn't seen any.
+    // dead, a diseased one, a dead one (see patchName)}; null if Time Tracking hasn't seen any. The contract's: the Guild's
+    // growing its crop, else {-1, its crop}; null if none (Time Tracking's, cleared once it's complete).
     @Nullable
     public long[] done(String name, boolean any) {
+        Long contract = CONTRACT.equalsIgnoreCase(name) ? configManager.getRSProfileConfiguration(GROUP, "contract", long.class) : null;
         long[] done = null;
         boolean growing = false;
         long now = Instant.now().getEpochSecond();
@@ -63,8 +69,9 @@ public class FarmingPatches {
         long lastCrop = 0;
         for (int index = 0; index < data().patches.size(); index++) {
             List<String> patch = data().patches.get(index);
-            long[] predicted = name.equalsIgnoreCase(patch.get(2)) || name.equalsIgnoreCase(patch.get(0) + " " + patch.get(2)) ? predict(patch) : null;
-            if (predicted == null) {
+            long[] predicted = contract != null ? patch.get(0).equals(GUILD) ? predict(patch) : null
+                : name.equalsIgnoreCase(patch.get(2)) || name.equalsIgnoreCase(patch.get(0) + " " + patch.get(2)) ? predict(patch) : null;
+            if (predicted == null || contract != null && (predicted == EMPTY || predicted[1] != contract)) {
                 continue;
             }
             done = done != null ? done : new long[]{-1, 0, 0, 0, 0, 0};
@@ -87,7 +94,7 @@ public class FarmingPatches {
         if (growing && done[0] <= now) {
             done[1] = lastCrop;
         }
-        return done;
+        return done == null && contract != null ? new long[]{-1, contract, 0, 0, 0, 0} : done;
     }
 
     // A patch by done()'s index: its farm, and its own name if it has one, e.g. Ardougne North.
