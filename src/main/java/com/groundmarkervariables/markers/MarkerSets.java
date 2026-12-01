@@ -642,9 +642,9 @@ public class MarkerSets implements TileSource {
     }
 
     // Copy's and publishing's text: core's marker array, so core and Tile Packs can import it, a line per tile (see
-    // MarkerMinifier#lines), with "entry"/"entryTitle"/"entryDescription"/"enabled" per tile and the set's fields, indented,
-    // starting the first tile as its "set" for parse(). Own sets use their current on/off; empty sets, the stored form.
-    public String export(MarkerSet set) {
+    // MarkerMinifier#lines) but for a published one's "gmv", last and laid out over lines (see LabelLayout), with
+    // "entry"/"entryTitle"/"entryDescription"/"enabled" per tile and the set's fields, indented, starting the first tile as its "set" for parse(). Own sets use their current on/off; empty sets, the stored form.
+    public String export(MarkerSet set, boolean publish) {
         List<GroundMarkerPointData> tiles = set.tiles();
         if (tiles.isEmpty()) {
             return export(set, history(set), set.kind == MarkerSet.Kind.OWN);
@@ -671,7 +671,7 @@ public class MarkerSets implements TileSource {
         setJson.remove("gist");
         Gson plain = gson.newBuilder().disableHtmlEscaping().create();
         List<String> lines = new ArrayList<>();
-        array.forEach(tile -> lines.add(plain.toJson(tile)));
+        array.forEach(tile -> lines.add(publish ? markerMinifier.line(tile.getAsJsonObject()) : plain.toJson(tile)));
         lines.set(0, "{\"set\": " + plain.newBuilder().setPrettyPrinting().create().toJson(setJson).replace("\n", "\n  ") + ",\n  "
             + lines.get(0).substring(1));
         return MarkerMinifier.lines(lines);

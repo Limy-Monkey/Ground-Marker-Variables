@@ -416,7 +416,7 @@ public class MarkerSetManager extends SearchableChatbox {
         Map<String, Runnable> link = new LinkedHashMap<>();
         if (browsing != null || set.kind == MarkerSet.Kind.GIST || published) {
             link.put("Open", () -> LinkBrowser.browse(gist.link()));
-            link.put("Copy", () -> clip(gist.link(), "The link to \"" + set.title + "\" was copied to your clipboard."));
+            link.put("Copy", () -> clip(gist.raw(), "The link to \"" + set.title + "\" was copied to your clipboard."));
         }
         if (browsing != null) {
             addShowOnMap(label, actions, set, set.tiles(), cellArea(0, y));
@@ -560,7 +560,7 @@ public class MarkerSetManager extends SearchableChatbox {
     }
 
     private void copy(MarkerSet set) {
-        clip(markerSets.export(set), "The marker set \"" + set.title + "\" was copied to your clipboard.");
+        clip(markerSets.export(set, false), "The marker set \"" + set.title + "\" was copied to your clipboard.");
     }
 
     // A GIST set's Subscribed, or Unsubscribed once its author deleted it; while browsing, Published (Private: only you see
@@ -605,12 +605,12 @@ public class MarkerSetManager extends SearchableChatbox {
     }
 
     private void upload(MarkerSet set, boolean secret) {
-        String text = markerSets.export(set);
+        String text = markerSets.export(set, true);
         gists.run(() -> {
             MarkerSet.Gist gist = gists.save(published(set) ? set.gist : null, set.title, set.description, text, secret);
             clientThread.invoke(() -> {
                 markerSets.setGist(set, gist.withSharedVersion(set.version).withShared(LocalDate.now().toString()));
-                clip(gist.link(), "\"" + set.title + "\" was shared on GitHub, and its link copied to your clipboard.");
+                clip(gist.raw(), "\"" + set.title + "\" was shared on GitHub, and its link copied to your clipboard.");
             });
         }, () -> sendChatMessage("Couldn't share \"" + set.title + "\" on GitHub."));
         reopen();

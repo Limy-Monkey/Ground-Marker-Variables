@@ -89,6 +89,11 @@ public final class MarkerSet {
         public String link() {
             return "https://gist.github.com/" + owner + "/" + id;
         }
+
+        // Its (one) file's latest text, as Copy gives it: plain, where the page would mark its laid-out labels as JSON errors.
+        public String raw() {
+            return "https://gist.githubusercontent.com/" + owner + "/" + id + "/raw";
+        }
     }
 
     // A label's first line (before a "\n", typed or real), trimmed; "" for none.

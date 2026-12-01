@@ -132,7 +132,7 @@ public class ConditionalVariable implements LabelVariable {
     }
 
     // The branches' top-level ":". One between digits (9:00) or of a known :emoji: doesn't count.
-    private int colon(String text, int from) {
+    public int colon(String text, int from) {
         for (int i; (i = topLevel(text, from, ":")) >= 0; ) {
             int emoji = emojis.endOf(text, i);
             if (emoji < 0 && !isClockColon(text, i)) {

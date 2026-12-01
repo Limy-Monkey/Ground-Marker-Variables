@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.regex.Pattern;
 import javax.inject.Inject;
 import lombok.RequiredArgsConstructor;
 
@@ -19,8 +20,11 @@ public class MarkerMinifier {
     private static final String FIELD = "gmv";
     // The characters JSON allows after a backslash.
     private static final String JSON_ESCAPES = "\"\\/bfnrtu";
+    // Gson's escapes of a backslash or line break.
+    private static final Pattern ESCAPE = Pattern.compile("\\\\[\\\\n]");
 
     private final Gson gson;
+    private final LabelLayout labelLayout;
 
     // Core's JSON, every label as readable text: "=", "<", ">", "&" and "'" as themselves rather than Gson's unicode
     // escapes, which JSON doesn't need. A label's backslash-n still has to be written with its backslash doubled.
@@ -48,6 +52,17 @@ public class MarkerMinifier {
             lines.add(plain.toJson(marker));
         }
         return lines(lines);
+    }
+
+    // A marker as exportGmvPlain gives it, as JSON with its "gmv" moved last and laid out over real lines (see
+    // LabelLayout); a label's own \n stays escaped.
+    public String line(JsonObject marker) {
+        JsonElement gmv = marker.remove(FIELD);
+        if (gmv != null) {
+            marker.addProperty(FIELD, labelLayout.layout(gmv.getAsString()));
+        }
+        return ESCAPE.matcher(gson.newBuilder().disableHtmlEscaping().create().toJson(marker))
+            .replaceAll(m -> m.group().equals("\\n") ? "\n" : "\\\\\\\\");
     }
 
     // A JSON array of items, each starting a line.
