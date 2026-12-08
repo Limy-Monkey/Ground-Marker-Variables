@@ -110,7 +110,7 @@ Not allowed in conditionals, except conditionals that only use `{group}`.
 <details>
 <summary>Developer Integrations</summary>
 
-Other plugins can draw tiles and search markers through us: see [PluginMessageHandler.java](https://github.com/Limy-Monkey/Ground-Marker-Variables/blob/master/src/main/java/com/groundmarkervariables/PluginMessageHandler.java).
+Other plugins can draw tiles and search markers through us, and draw the outline and fill of ours (HD World Markers, sharp in the world, for one; the option *Let other plugins draw tiles* turns that off): see [PluginMessageHandler.java](https://github.com/Limy-Monkey/Ground-Marker-Variables/blob/master/src/main/java/com/groundmarkervariables/PluginMessageHandler.java).
 
 </details>
 

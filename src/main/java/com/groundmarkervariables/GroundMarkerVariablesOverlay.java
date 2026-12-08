@@ -138,6 +138,7 @@ public class GroundMarkerVariablesOverlay {
 
     private final TooltipManager tooltipManager;
     private final MarkerCulling markerCulling;
+    private final TileRenderers tileRenderers;
 
     // This frame's mouse position, and the {hover} label under it (see renderMarkers).
     @Nullable
@@ -214,6 +215,10 @@ public class GroundMarkerVariablesOverlay {
         }
 
         Instant now = Instant.now();
+        // Plugins that draw tiles themselves are told of the tiles when they changed, before the tiles draw (TileRenderers).
+        if (!labels) {
+            tileRenderers.sync(now);
+        }
         mouse = labels ? client.getMouseCanvasPosition() : null;
         hoveredLabel = null;
         tipItemId = -1;
@@ -258,13 +263,23 @@ public class GroundMarkerVariablesOverlay {
         Color fadedColor = opacity >= 1f ? outlineColor : ColorUtil.colorWithAlpha(outlineColor, (int) (outlineColor.getAlpha() * opacity));
 
         if (!labels) {
-            Polygon poly = Perspective.getCanvasTilePoly(client, localPoint);
+            // Another plugin may draw this tile's outline and/or fill (see TileRenderers): only what it does not is drawn
+            // here. The corner brackets and {ground} content always are.
+            int claim = tileRenderers.claim(wv, worldPoint);
+            boolean outlineClaimed = (claim & TileRenderers.OUTLINE) != 0;
+            boolean fillClaimed = (claim & TileRenderers.FILL) != 0;
+            Polygon poly = outlineClaimed && fillClaimed && metaState.getHighlights().isEmpty() ? null
+                : Perspective.getCanvasTilePoly(client, localPoint);
             if (poly != null) {
                 // Fill is a flat black overlay at the configured opacity, not the marker's own color
                 // at reduced alpha — matches the core overlay's own drawTile() exactly.
                 Color fill = new Color(0, 0, 0, (int) (config.fillOpacity() * opacity));
                 Stroke stroke = metaState.getBorderWidth() != null ? new BasicStroke(metaState.getBorderWidth()) : borderStroke;
-                OverlayUtil.renderPolygon(graphics, poly, fadedColor, fill, stroke);
+                if (claim == 0) {
+                    OverlayUtil.renderPolygon(graphics, poly, fadedColor, fill, stroke);
+                } else {
+                    drawShape(graphics, poly, outlineClaimed ? null : fadedColor, fillClaimed ? null : fill, stroke);
+                }
                 drawHighlights(graphics, poly, metaState.getHighlights(), stroke, opacity);
             }
             // {ground} is part of the tile, under every label.
@@ -553,6 +568,21 @@ public class GroundMarkerVariablesOverlay {
     }
 
     // poly's vertex order is SW, NW, NE, SE, matching HighlightCorner's ordinals.
+    // A tile's outline and fill as OverlayUtil.renderPolygon draws them, each left out when null (another plugin has it).
+    private static void drawShape(Graphics2D graphics, Polygon poly, @Nullable Color outline, @Nullable Color fill, Stroke stroke) {
+        Stroke original = graphics.getStroke();
+        if (outline != null) {
+            graphics.setColor(outline);
+            graphics.setStroke(stroke);
+            graphics.draw(poly);
+        }
+        if (fill != null) {
+            graphics.setColor(fill);
+            graphics.fill(poly);
+        }
+        graphics.setStroke(original);
+    }
+
     private static void drawHighlights(Graphics2D graphics, Polygon poly, Map<HighlightCorner, Color> highlights, Stroke stroke, float opacity) {
         if (highlights.isEmpty()) {
             return;
