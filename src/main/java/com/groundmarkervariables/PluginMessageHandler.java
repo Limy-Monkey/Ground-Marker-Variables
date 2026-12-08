@@ -29,10 +29,11 @@ import net.runelite.client.util.Text;
 //
 // Other plugins talk to us through RuneLite's PluginMessage event: post one to the EventBus with
 // namespace "ground-marker-variables", a message name below, and its data. Unknown names and malformed data are
-// ignored (with a log warning for markers). There are two APIs:
+// ignored (with a log warning for markers). There are three APIs:
 //
 //   1. SetMarkers / ClearMarkers -- render tiles through our engine.
 //   2. Search       -- ask to search the Marker Manager, e.g. for a tile.
+//   3. Tile renderers -- the other way round: draw our tiles in your plugin (we post FindTileRenderers and Tiles).
 //
 // Replies: put an empty, mutable Map<String, Object> (e.g. a HashMap) in the data under "reply". EventBus.post() is
 // synchronous, so we fill it in before post() returns. If it's still empty afterwards, Ground Marker Variables isn't
@@ -102,6 +103,59 @@ import net.runelite.client.util.Text;
 // Example
 //   eventBus.post(new PluginMessage("ground-marker-variables", "Search",
 //       Map.of("plugin", "My Plugin", "query", "@3029,3217,0")));
+//
+// ---------------------------------------------------------------------------------------------------------------
+// 3. Tile renderers
+// ---------------------------------------------------------------------------------------------------------------
+// A plugin that draws tiles itself (sharper, in the 3D world, with its own effects) can draw the outline and fill of
+// ours. We do not draw what you draw, tile by tile. Everything else of a marker -- label, icons, corner brackets,
+// {ground} content -- is still drawn here, over your tiles. Nothing to depend on either way: with one of us not
+// running, the other behaves as it does alone. The option "Let other plugins draw tiles" (on by default) turns it off.
+//
+// We post the two messages below, in namespace "ground-marker-variables", on the client thread; only the empty Tiles
+// we send when we stop come from the thread that stops us. Keep your handler short, and do not change what you are
+// given. Both carry "version" (Integer, as in the replies above).
+//
+// Message   name "FindTileRenderers": which plugins draw tiles? About every two seconds, and when any plugin is turned
+//           on or off. Nothing to register: answer while you draw, and do not answer when you do not (you are off, or
+//           your own option is): we draw the tiles ourselves again within two seconds.
+//   renderers  List  mutable  Add one Map for yourself:
+//     name      String  required  Yours; the "renderer" of the Tiles below. Unique among plugins.
+//     parts     List    required  What you draw of a tile: "outline" and/or "fill" (others are ignored).
+//     maxTiles  Number  optional  At most this many tiles, the nearest to the player (default 1000, at most 2000).
+//                                 Tiles past it are drawn here.
+//     applied   Number  optional  The "sequence" of the last Tiles you applied, 0 if none. If it is not the last one we
+//                                 sent you (you were restarted, say), we send all again.
+//
+// Message   name "Tiles": the tiles for you to draw. Replaces all you were sent. Ignore it when "renderer" is not yours.
+//   renderer  String  Your name above.
+//   sequence  Integer Counts our messages to you (to echo in "applied"); not for ordering.
+//   tiles     List    Maps, not to be changed: the tiles of the plane you are on and the top world view (a boat's tiles
+//                     stay here), within 32 tiles of the player or of the camera's focus, not fading. Draw all of them,
+//                     whatever your own range: what you are sent is not drawn here. When one changed, they are all sent
+//                     again; not every frame.
+//     point     WorldPoint  Where the tile is now (in an instance, where it is in it).
+//     color     Color       The outline's, as drawn here: the marker's color, at {tileCol=N%}'s opacity.
+//     fill      Color       The fill's: black, at the Fill opacity option.
+//     width     Float       The outline's width, in pixels: {borderWidth}, else the Border width option.
+//   An empty list means: draw none. We send it when you are no longer asked about (you did not answer), when the option
+//   is turned off and when we stop.
+//
+// Example (in a plugin that draws tiles; markers is what it keeps, made of the tiles; "applied" is the last sequence)
+//   @Subscribe
+//   public void onPluginMessage(PluginMessage event) {
+//       if (!"ground-marker-variables".equals(event.getNamespace())) { return; }
+//       Map<String, Object> data = event.getData();
+//       if ("FindTileRenderers".equals(event.getName())) {
+//           ((List<Object>) data.get("renderers")).add(Map.of(
+//               "name", "my-plugin", "parts", List.of("outline", "fill"), "maxTiles", 1000, "applied", applied));
+//       } else if ("Tiles".equals(event.getName()) && "my-plugin".equals(data.get("renderer"))) {
+//           applied = (Integer) data.get("sequence");
+//           markers = (List<Map<String, Object>>) data.get("tiles");   // point, color, fill, width
+//       }
+//   }
+//   Clear what you keep when a world hop or login clears yours; we send the tiles again after those and after any
+//   plugin is turned on or off, and when "applied" is not ours.
 @Slf4j
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)

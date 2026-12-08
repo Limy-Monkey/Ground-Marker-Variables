@@ -95,6 +95,17 @@ public interface GroundMarkerVariablesConfig extends Config {
         return true;
     }
 
+    @ConfigItem(
+            position = 7,
+            keyName = "otherPluginsDrawTiles",
+            name = "Let other plugins draw tiles",
+            description = "Allow external tile-rendering plugins (e.g., HD World Markers) to draw marked tile outlines and fills. Labels, icons, corner highlights, and {ground} content are still drawn here.",
+            section = groundMarkersSection
+    )
+    default boolean otherPluginsDrawTiles() {
+        return true;
+    }
+
     @ConfigSection(
             name = "Metronome",
             description = "Settings for {metronome} tiles.",

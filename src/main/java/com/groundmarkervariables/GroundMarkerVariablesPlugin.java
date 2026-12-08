@@ -273,6 +273,9 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
     private PluginMessageHandler pluginMessageHandler;
 
     @Inject
+    private TileRenderers tileRenderers;
+
+    @Inject
     private ExternalMarkerManager externalMarkerManager;
 
     @Inject
@@ -328,6 +331,7 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
         clientThread.invoke(this::sweepTileFacts);
         latestData.update();
         pluginMessageHandler.startUp();
+        tileRenderers.startUp();
 
         if (config.showImportExport()) {
             sharingManager.addImportExportMenuOptions();
@@ -364,6 +368,7 @@ public class GroundMarkerVariablesPlugin extends Plugin implements TileSource {
         RuneCounter.clearCache();
         weaponStyleTracker.shutDown();
         runeProfileCollectionLog.shutDown();
+        tileRenderers.shutDown();
         pluginMessageHandler.shutDown();
         externalMarkerManager.shutDown();
         markerSets.shutDown();
